@@ -89,6 +89,7 @@ export class RunLog {
         id, name: a.def.name, tags: a.def.tags,
         acquired: since, upgrades: this.ups[id]?.length ?? 0,
         damage: Math.round(dmg), share: r1((dmg / total) * 100),
+        overkill: Math.round(r.overBy?.[id] ?? 0), overkillPct: r1(((r.overBy?.[id] ?? 0) / Math.max(1, dmg)) * 100),
         dps: r1(dmg / Math.max(1, r.time - since)),
         stats, upgradeLog: this.ups[id] ?? [],
       };

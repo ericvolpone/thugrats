@@ -86,6 +86,7 @@ export class Run {
     this.ended = false;
     this.result = null;
     this.dmgBy = {};
+    this.overBy = {}; // overkill: damage past what the thug had left (part of dmgBy)
     this.fedsArrived = false;
     this.leech = 0;
     this.clearedAt = null; // run time the final Crime Titan died
@@ -310,6 +311,7 @@ export class Run {
     const crit = critN > 0;
     for (const f of this.loadout.amps) dmg *= 1 + f(this, m, ability);
     dmg *= 1 - (m.armor ?? 0);
+    const hpLeft = Math.max(0, m.hp);
     m.hp -= dmg;
     m.flash = 1;
     // lifesteal (pooled; update() pays it out, at most 6% max HP per second)
@@ -319,7 +321,10 @@ export class Run {
       if (leech > 0) this.leech += Math.min(dmg, m.hp + dmg) * leech;
     }
     const id = ability?.def?.id ?? (o.isBurn ? 'burn' : null);
-    if (id) this.dmgBy[id] = (this.dmgBy[id] ?? 0) + dmg;
+    if (id) {
+      this.dmgBy[id] = (this.dmgBy[id] ?? 0) + dmg;
+      if (dmg > hpLeft) this.overBy[id] = (this.overBy[id] ?? 0) + dmg - hpLeft;
+    }
     if (o.knock && m.tier < 2) {
       const fx = o.fromX ?? this.player.x, fz = o.fromZ ?? this.player.z;
       const dx = m.x - fx, dz = m.z - fz, d = Math.hypot(dx, dz) || 1;
@@ -899,7 +904,7 @@ export class Run {
     const rep = Math.round(repForRun({ minutes: mins, bossKills: this.bossKills, titanKills: this.titanKills, victory, diffIndex: this.diffIndex }) * bonus);
     Save.addRep(rep);
     this.log.save(outcome);
-    this.result = { victory, outcome, evac, overtime: victory ? this.time - this.clearedAt : 0, rep, heroXp, levels, before, after: before + levels, gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: this.dmgBy };
+    this.result = { victory, outcome, evac, overtime: victory ? this.time - this.clearedAt : 0, rep, heroXp, levels, before, after: before + levels, gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: this.dmgBy, overBy: this.overBy };
     this.ui.showEnd(this.result, this);
   }
 

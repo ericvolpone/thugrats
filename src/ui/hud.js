@@ -385,7 +385,7 @@ export class Hud {
 
   resetMeter() {
     const r = this.run;
-    this.meter = { base: { ...r.dmgBy }, t0: r.time, snaps: [{ t: r.time, by: { ...r.dmgBy } }], tick: 0, snapT: 0 };
+    this.meter = { base: { ...r.dmgBy }, overBase: { ...r.overBy }, t0: r.time, snaps: [{ t: r.time, by: { ...r.dmgBy } }], tick: 0, snapT: 0 };
   }
 
   updateMeter(dt) {
@@ -402,14 +402,16 @@ export class Hud {
     m.tick = 0.25;
     const old = m.snaps[0];
     const span = Math.max(1, r.time - old.t);
-    const rows = Object.keys(r.dmgBy).map((id) => ({ id, tot: r.dmgBy[id] - (m.base[id] ?? 0), dps: (r.dmgBy[id] - (old.by[id] ?? 0)) / span }))
+    const rows = Object.keys(r.dmgBy).map((id) => ({ id, tot: r.dmgBy[id] - (m.base[id] ?? 0), over: (r.overBy[id] ?? 0) - (m.overBase?.[id] ?? 0), dps: (r.dmgBy[id] - (old.by[id] ?? 0)) / span }))
       .filter((x) => x.tot > 0).sort((a, b) => b.tot - a.tot).slice(0, 8);
     const top = rows[0]?.tot || 1;
     const dps = rows.reduce((a, x) => a + x.dps, 0);
     this.$('dm-total').textContent = `${fmtNum(Math.round(dps))} DPS`;
     this.$('dm-rows').innerHTML = rows.map((x) => {
       const d = this.dmgSource(x.id);
-      return `<div class="dm-row"><span class="ic">${d.icon}</span><div class="dm-bar"><i style="width:${(x.tot / top) * 100}%"></i><span class="nm">${d.name}</span><span class="v">${fmtNum(Math.round(x.tot))}</span></div><span class="dps">${fmtNum(Math.round(x.dps))}</span></div>`;
+      // the hatched end of the bar is overkill (damage past what the thug had left)
+      const over = Math.max(0, Math.min(x.tot, x.over)), pctOver = Math.round((over / x.tot) * 100);
+      return `<div class="dm-row" title="${d.name}: ${fmtNum(Math.round(x.tot))} damage, ${pctOver}% overkill"><span class="ic">${d.icon}</span><div class="dm-bar"><i style="width:${(x.tot / top) * 100}%"></i><b class="ok" style="left:${((x.tot - over) / top) * 100}%;width:${(over / top) * 100}%"></b><span class="nm">${d.name}</span><span class="v">${pctOver >= 1 ? `<em>${pctOver}%</em> ` : ''}${fmtNum(Math.round(x.tot))}</span></div><span class="dps">${fmtNum(Math.round(x.dps))}</span></div>`;
     }).join('') || '<div class="dm-empty">No damage yet</div>';
   }
 
@@ -632,7 +634,8 @@ export class Hud {
     const name = (id) => this.dmgSource(id, run);
     const dmgRows = dm.slice(0, 8).map(([id, v]) => {
       const d = name(id);
-      return `<div class="dmg-row"><span>${d.icon}</span><span>${d.name}</span><div class="bar"><i style="width:${(v / total) * 100}%"></i></div><span>${fmtNum(v)}</span></div>`;
+      const over = Math.min(v, res.overBy?.[id] ?? 0);
+      return `<div class="dmg-row" title="${Math.round((over / Math.max(1, v)) * 100)}% overkill"><span>${d.icon}</span><span>${d.name}</span><div class="bar"><i style="width:${((v - over) / total) * 100}%"></i><b style="width:${(over / total) * 100}%"></b></div><span>${fmtNum(v)}</span></div>`;
     }).join('');
     const gear = (res.gear ?? []).map((g) => `<div class="reward">🎁 Gear drop! <b>${g.piece.icon} ${g.piece.name}</b> <span style="color:var(--muted);font-size:13px">${g.piece.slot} · ${g.set.icon} ${g.set.name} set</span><br><span style="color:var(--muted);font-size:13px">Wear it in the hideout's Gear tab.</span></div>`).join('');
     const lvl = res.levels > 0 ? ` — <b style="color:var(--gold)">LEVEL UP! ${res.before} → ${res.after}</b> (+${res.levels} talent point${res.levels > 1 ? 's' : ''})` : '';

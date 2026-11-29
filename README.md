@@ -85,7 +85,8 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
   every upgrade with its current total and cap, and what maxes it. Hovering an item,
   Contraband or upgrade card also glows the abilities it affects.
 - **Desktop HUD:** abilities sit in columns with their modifiers listed under the icon,
-  items run down the left side, and a live damage meter in the bottom right shows
+  items run down the left side, and a live damage meter in the bottom right (the hatched
+  end of each bar is overkill: damage past what the thug had left) shows
   each source's total (since the last reset) and its DPS over the last 30 seconds.
 - **Banish:** 3 per run, shared between abilities and items. Banishing rerolls the
   cards for free.
@@ -115,6 +116,8 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
     - Arsonist: past 100% ignite chance, the extra goes into the burn.
     - Pinky Ring: keeps going to 400% crit for overcrit.
     - Loan Shark pays gold on 60% of its procs (it was the default pick in every run).
+    - Made Man triggers at most once a second (0.25s off every cooldown per proc).
+    - Street Cred: +1% damage per kill stack (30 stacks), above a Brass Knuckle roll.
   - **Crime Titles** (one slot, so it's the build-defining pick): Kingpin, Hitman,
     Bagman (its damage cap grows with the item), Getaway Driver, Arsonist, plus one for
     each kind of ability: Drum Magazine (guns), Det Cord (explosives), Lead Pipe (melee),

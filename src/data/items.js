@@ -37,9 +37,9 @@ const pct = (v) => `${v >= 10 ? Math.round(v) : +v.toFixed(1)}%`;
 
 export const ITEMS = [
   // ── Rings: straightforward stats ──
-  { id: 'brass_ring', slot: 'ring', name: 'Brass Knuckle Ring', icon: '👊', v: 20,
+  { id: 'brass_ring', slot: 'ring', name: 'Brass Knuckle Ring', icon: '👊', v: 24,
     desc: (v) => `+${pct(v)} damage`, stats: (v, s) => { s.dmg += v / 100; } },
-  { id: 'pinky_ring', slot: 'ring', name: 'Pinky Ring', icon: '💍', v: 8,
+  { id: 'pinky_ring', slot: 'ring', name: 'Pinky Ring', icon: '💍', v: 16,
     desc: (v) => `+${pct(v)} crit chance. Past 100%, crits can crit again (double crit ×1.5, triple ×1.25 more...)`, stats: (v, s) => { s.crit += v / 100; },
     room: roomOf('pinky_ring') },
   { id: 'dice_ring', slot: 'ring', name: 'Loaded Dice Ring', icon: '🎲', v: 20,
@@ -49,11 +49,11 @@ export const ITEMS = [
     desc: (v) => `+${pct(v)} gold, +${pct(v / 2)} pickup range`, stats: (v, s) => { s.goldGain += v / 100; s.pickup *= 1 + v / 200; } },
   { id: 'mood_ring', slot: 'ring', name: 'Mood Ring', icon: '🔮', v: 18,
     desc: (v) => `+${pct(v)} area`, stats: (v, s) => { s.area += v / 100; }, relevant: (d) => d.base.area != null },
-  { id: 'teething_ring', slot: 'ring', name: 'Teething Ring', icon: '⭕', v: 30,
+  { id: 'teething_ring', slot: 'ring', name: 'Teething Ring', icon: '⭕', v: 36,
     // the more max HP you have (from anywhere), the harder you hit
     desc: (v) => `+${Math.round(v)} max HP, +${(v / 40).toFixed(1)} HP/s, and +${pct(v / 8)} damage per 100 max HP you have`,
     stats: (v, s) => { s.maxHp += v; s.regen += v / 40; s.hpDmg += v / 800; } },
-  { id: 'diamond_ring', slot: 'ring', name: 'Ice Ring', icon: '💎', v: 12,
+  { id: 'diamond_ring', slot: 'ring', name: 'Ice Ring', icon: '💎', v: 20,
     desc: (v) => `+${pct(v)} Recharge Rate`, stats: (v, s) => { s.haste += v / 100; }, relevant: (d) => d.base.cooldown != null },
 
   // ── Crime Titles: one build-defining effect (1 slot, so pick the one your build wants) ──
@@ -80,7 +80,7 @@ export const ITEMS = [
     onHit: (run, it, mob, hit) => { if (!hit.isBurn && Math.random() < it.power / 100) run.ignite(mob, hit.amount * arsonBurn(it.power), 3); } },
 
   // ── Reputations: procs & quirks (always offered) ──
-  { id: 'street_cred', slot: 'rep', name: 'Street Cred', icon: '😎', v: 0.6,
+  { id: 'street_cred', slot: 'rep', name: 'Street Cred', icon: '😎', v: 1,
     desc: (v) => `Kills grant +${pct(v)} damage, stacking 30×. Stacks fade if you stop killing.`,
     stats: (v, s, run, it) => { s.dmg += ((it.stacks ?? 0) * v) / 100; },
     onKill: (run, it) => { it.stacks = Math.min(30, (it.stacks ?? 0) + 1); it.idle = 0; },
@@ -103,9 +103,14 @@ export const ITEMS = [
     desc: (v) => `${pct(v)} chance on kill to heal 3 HP; 60% of those also pay 1 gold`,
     onKill: (run, it) => { if (Math.random() < it.power / 100) { run.heal(3); if (Math.random() < 0.6) run.addGold(1, true); } },
     room: roomOf('loan_shark') },
-  { id: 'made_man', slot: 'rep', name: 'Made Man', icon: '🤌', v: 0.06,
-    desc: (v) => `Every kill shaves ${v.toFixed(2)}s off all ability cooldowns`,
-    onKill: (run, it) => { for (const a of run.abilities) a.cd = Math.max(0, a.cd - it.power); } },
+  // at most once a second, so a big crowd can't keep every ability permanently off cooldown
+  { id: 'made_man', slot: 'rep', name: 'Made Man', icon: '🤌', v: 0.25,
+    desc: (v) => `A kill shaves ${v.toFixed(2)}s off all ability cooldowns (at most once a second)`,
+    onKill: (run, it) => {
+      if (run.time < (it.next ?? 0)) return;
+      it.next = run.time + 1;
+      for (const a of run.abilities) a.cd = Math.max(0, a.cd - it.power);
+    } },
   { id: 'omerta', slot: 'rep', name: 'Omertà', icon: '🤐', v: 25,
     desc: (v) => `Every 12s gain a ${Math.round(v)} HP shield. While any shield holds: +${pct(v * 0.4)} damage`,
     stats: (v, s, run) => { if (run.player.shield > 0) s.dmg += (v * 0.4) / 100; },
@@ -194,7 +199,7 @@ const SHORT = {
   snitch: (v) => `+${n(v)}% XP / +${n(v)}% CHESTS`,
   untouchable: (v) => `${n(v)}% DODGE / +${n(v * 2)}% CRIT ON DODGE`,
   loan_shark: (v) => `${n(v)}% HEAL ON KILL`,
-  made_man: (v) => `-${v.toFixed(2)}S CD / KILL`,
+  made_man: (v) => `-${v.toFixed(2)}S CD / KILL (1/S)`,
   omerta: (v) => `${n(v)} SHIELD / 12S / +${n(v * 0.4)}% DMG SHIELDED`,
   blood_money: (v) => `${(+v.toFixed(1))}% LIFESTEAL`,
   drum_mag: (v) => `+${n(v)}% GUN RECHARGE / +${Math.round(v / 15)} GUN PIERCE`,
