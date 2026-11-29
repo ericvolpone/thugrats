@@ -2,7 +2,6 @@ import { BASE_STATS } from '../heroes/index.js';
 import { Save } from '../save.js';
 import { scaledGain } from '../data/tiers.js';
 import { GEAR_SLOTS, pieceEffect, wornSets } from '../data/gear.js';
-import { MAX_LUCK, MAX_CRIT } from '../data/items.js';
 
 /**
  * Builds the run's permanent layer from hero base stats + talents + gear:
@@ -67,10 +66,8 @@ export function computeStats(run) {
   if (run.buffs.frenzy) { s.armor += s.frenzyArmor; s.lifesteal += s.frenzyLeech; }
   s.armor = Math.min(0.75, s.armor);
   s.dodge = Math.min(0.6, s.dodge);
-  s.crit = Math.min(MAX_CRIT, s.crit);
   // Teething Ring: damage from max HP (after everything else has added HP)
   if (s.hpDmg) s.dmg += s.hpDmg * s.maxHp / 100;
-  s.luck = Math.min(MAX_LUCK, s.luck);
   return s;
 }
 

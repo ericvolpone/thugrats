@@ -10,6 +10,7 @@ import { GEAR_SLOTS, SLOT_ICON, TITAN_DROPS, pieceEffect, wornSets } from '../da
 import { ACCOUNT_UPGRADES } from '../data/account.js';
 import { paint, C, el } from '../util.js';
 import { sfx } from '../audio.js';
+import { storedRuns, exportRuns, clearRuns, runsSize } from '../game/runlog.js';
 
 /**
  * The hideout: roster of heroes on the left, the selected baby on stage in
@@ -151,14 +152,21 @@ export class HomeScreen {
     if (maxed) {
       const b = el('button', 'btn ascend-btn', `✦ Ascend to ${prof.asc + 1}`);
       b.title = 'Back to level 1 with your talents kept, +5 gear upgrade tokens, and pick your starting ability.';
-      b.onclick = () => {
-        sfx('click');
-        if (!confirm(`Ascend ${h.name}?\n\nBack to level 1 (talents and gear are kept), Ascension ${prof.asc + 1}, +5 gear upgrade tokens, and you can choose your starting ability.`)) return;
-        Save.ascend(h.id);
-        sfx('levelup');
-        this.render();
-      };
-      stage.querySelector('.plate').appendChild(b);
+      // in-game confirm: the first press arms it, the panel asks once more
+      b.onclick = () => { sfx('click'); this.ascendArm = h.id; this.render(); };
+      const plate = stage.querySelector('.plate');
+      if (this.ascendArm === h.id) {
+        const box = el('div', 'ascend-confirm', `<b>Ascend ${h.name.split(' ')[0]}?</b><div>Back to level 1 (talents and gear are kept), Ascension ${prof.asc + 1}, +5 gear upgrade tokens, and you choose your starting ability.</div>`);
+        const row = el('div', 'row');
+        const yes = el('button', 'btn small', '✦ Ascend');
+        yes.dataset.default = '';
+        yes.onclick = () => { this.ascendArm = null; Save.ascend(h.id); sfx('levelup'); this.render(); };
+        const no = el('button', 'btn ghost small', 'Cancel');
+        no.onclick = () => { this.ascendArm = null; sfx('click'); this.render(); };
+        row.append(yes, no);
+        box.appendChild(row);
+        plate.appendChild(box);
+      } else plate.appendChild(b);
     }
     this.root.appendChild(stage);
 
@@ -270,7 +278,10 @@ export class HomeScreen {
         const b = el('button', cls, `${t.icon}<span class="rk">${r}/${t.max}</span>${t.pair ? `<span class="pr">${h.abilities.find((a) => a.id === t.pair)?.icon ?? '🔗'}</span>` : ''}`);
         b.style.gridRow = t.row + 1;
         b.style.gridColumn = t.col + 1;
-        if (this.selTalent === t.id) b.style.outline = '2px solid #fff';
+        b.dataset.talent = t.id;
+        if (this.selTalent === t.id) b.classList.add('sel');
+        // controller: moving onto a talent shows it (A learns a rank, B unlearns one)
+        b.addEventListener('padfocus', () => this.selectTalent(h, t.id));
         b.onclick = () => {
           sfx('click');
           if (this.selTalent === t.id && this.canLearn(h, t)) Save.setTalent(h.id, t.id, r + 1);
@@ -290,6 +301,22 @@ export class HomeScreen {
     }
     body.appendChild(trees);
     const info = el('div', 'talent-info');
+    this.talentInfo = info;
+    this.fillTalentInfo(info, h);
+    body.appendChild(info);
+  }
+
+  /** Select a talent without re-rendering (keeps controller focus where it is). */
+  selectTalent(h, id) {
+    if (this.selTalent === id) return;
+    this.selTalent = id;
+    for (const b of this.root.querySelectorAll('.talent')) b.classList.toggle('sel', b.dataset.talent === id);
+    if (this.talentInfo) this.fillTalentInfo(this.talentInfo, h);
+  }
+
+  fillTalentInfo(info, h) {
+    const prof = Save.hero(h.id);
+    info.innerHTML = '';
     const t = h.talents.find((x) => x.id === this.selTalent);
     if (t) {
       const r = prof.talents[t.id] ?? 0;
@@ -310,9 +337,8 @@ export class HomeScreen {
       row.append(add, sub);
       info.appendChild(row);
     } else {
-      info.innerHTML = `<span class="muted">Tap a talent to read it, tap again to learn a rank (right-click to unlearn). You earn a point every hero level. Deeper rows need 3 points per row in that branch. Rows 6–8 are <b>pairing</b> talents (🔗): they make one ability set off another, so they only work when you take both in a run.</span>`;
+      info.innerHTML = `<span class="muted">Tap a talent to read it, tap again to learn a rank (right-click to unlearn). Controller: move onto a talent to read it, A learns, B unlearns. You earn a point every hero level. Deeper rows need 3 points per row in that branch. Rows 6–8 are <b>pairing</b> talents (🔗): they make one ability set off another, so they only work when you take both in a run.</span>`;
     }
-    body.appendChild(info);
   }
 
   renderGear(body, h) {
@@ -338,6 +364,8 @@ export class HomeScreen {
       const n = set.pieceList.filter((p) => tierOf(p.id) >= 0).length;
       const lab = el('button', `gg-set ${this.selPiece === set.id ? 'sel' : ''}`, `<span class="ic">${set.icon}</span><span><b>${set.name}</b><small>${map?.name ?? ''} · ${n}/5</small></span>`);
       lab.onclick = () => { sfx('click'); this.selPiece = set.id; this.render(); };
+      lab.dataset.sel = set.id;
+      lab.addEventListener('padfocus', () => this.selectPiece(h, set.id));
       grid.appendChild(lab);
       for (const p of set.pieceList) {
         const t = tierOf(p.id);
@@ -345,13 +373,38 @@ export class HomeScreen {
         const b = el('button', `gg-pc ${t < 0 ? 'locked' : ''} ${on ? 'worn' : ''} ${this.selPiece === p.id ? 'sel' : ''}`, `${t < 0 ? '🔒' : p.icon}${t >= 0 ? `<i style="background:${tierColor(t)}"></i>` : ''}`);
         b.style.borderColor = t >= 0 ? tierColor(t) : '';
         b.title = `${p.name}${t >= 0 ? ` (${TIERS[t].name})` : ' — not found yet'}`;
-        b.onclick = () => { sfx('click'); this.selPiece = p.id; this.render(); };
+        b.dataset.piece = p.id;
+        b.dataset.sel = p.id;
+        // second tap (or A on a focused piece) wears it; B takes it off
+        b.onclick = () => {
+          if (this.selPiece === p.id && t >= 0 && !on) { sfx('select'); Save.equip(h.id, p.slot, p.id); } else sfx('click');
+          this.selPiece = p.id;
+          this.render();
+        };
+        b.addEventListener('padfocus', () => this.selectPiece(h, p.id));
         grid.appendChild(b);
       }
     }
     body.appendChild(grid);
     // details for the selected piece or set
     const info = el('div', 'talent-info gear-info');
+    this.gearInfo = info;
+    this.fillGearInfo(info, h);
+    body.appendChild(info);
+  }
+
+  /** Select a gear piece / set without re-rendering (keeps controller focus). */
+  selectPiece(h, id) {
+    if (this.selPiece === id) return;
+    this.selPiece = id;
+    for (const b of this.root.querySelectorAll('.gear-grid [data-sel]')) b.classList.toggle('sel', b.dataset.sel === id);
+    if (this.gearInfo) this.fillGearInfo(this.gearInfo, h);
+  }
+
+  fillGearInfo(info, h) {
+    const prof = Save.hero(h.id);
+    const tierOf = (id) => Save.gearTier(h.id, id);
+    const worn = GEAR_SLOTS.map((slot) => Save.equipped(h.id, slot));
     const piece = h.pieces.find((p) => p.id === this.selPiece);
     const setSel = piece?.set ?? h.sets.find((s) => s.id === this.selPiece);
     if (setSel) {
@@ -382,13 +435,48 @@ export class HomeScreen {
         info.appendChild(row);
       }
     } else {
-      info.innerHTML = '<span class="muted">Tap a piece (or a set name) to read it, wear it or upgrade it.</span>';
+      info.innerHTML = '<span class="muted">Tap a piece (or a set name) to read it, tap again to wear it. Controller: move onto a piece to read it, A wears it, B takes it off.</span>';
     }
-    body.appendChild(info);
+  }
+
+  /** Controller B in the hideout: unlearn the focused talent / take off the focused piece. */
+  back() {
+    const h = heroById(this.heroId);
+    const a = document.activeElement;
+    if (this.ascendArm) { this.ascendArm = null; sfx('click'); this.render(); return; }
+    if (a?.dataset?.talent) {
+      const t = h.talents.find((x) => x.id === a.dataset.talent);
+      if (t && this.canUnlearn(h, t)) { Save.setTalent(h.id, t.id, (Save.hero(h.id).talents[t.id] ?? 0) - 1); sfx('click'); this.selTalent = t.id; this.render(); }
+    } else if (a?.dataset?.piece) {
+      const p = h.pieces.find((x) => x.id === a.dataset.piece);
+      if (p && Save.equipped(h.id, p.slot) === p.id) { Save.equip(h.id, p.slot, null); sfx('click'); this.selPiece = p.id; this.render(); }
+    }
+  }
+
+  /** Run logs kept in this browser: count, size, export, clear (two-step). */
+  renderRunLogs(body) {
+    const n = storedRuns().length, kb = runsSize() / 1024;
+    const size = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
+    const box = el('div', 'runlogs', `<span title="Run logs kept in this browser for balancing (the newest 40). Browsers allow about 5 MB.">📊 <b>Run logs</b> <span class="muted">${n} · ${size} / ~5 MB</span></span>`);
+    const exp = el('button', 'btn small', 'Export');
+    exp.disabled = !n;
+    exp.onclick = () => { sfx('click'); exportRuns(); };
+    const clr = el('button', `btn ghost small ${this.clearArm ? 'danger' : ''}`, this.clearArm ? 'Really clear?' : 'Clear');
+    clr.disabled = !n;
+    clr.onclick = () => {
+      sfx('click');
+      if (this.clearArm) { clearRuns(); this.clearArm = false; } else { this.clearArm = true; setTimeout(() => { if (this.clearArm) { this.clearArm = false; this.render(); } }, 4000); }
+      this.render();
+    };
+    box.append(exp, clr);
+    body.appendChild(box);
   }
 
   renderRep(body) {
-    body.appendChild(el('div', 'note', `<b style="color:var(--gold);font-size:15px">🤝 ${Save.rep} Rep</b> · Rep is shared by your whole crew. Every run earns some (more for time survived, bosses, Crime Titans, clears and harder difficulties).`));
+    this.renderRunLogs(body);
+    const note = el('div', 'note', `<b style="color:var(--gold);font-size:15px">🤝 ${Save.rep} Rep</b> · shared by your whole crew, earned by every run.`);
+    note.title = 'More for time survived, bosses, Crime Titans, clears and harder difficulties.';
+    body.appendChild(note);
     let group = null;
     for (const u of ACCOUNT_UPGRADES) {
       if (u.group !== group) {

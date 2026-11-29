@@ -351,6 +351,8 @@ body.padnav .pad-hint { display: block; }
 @media (max-width: 640px) { .card .kind { left: 10px; top: 4px; } }
 .card.maxout { border-color: transparent; background: linear-gradient(var(--panel2), var(--panel2)) padding-box, conic-gradient(from var(--ma, 0deg), #fff6a8, #ff9a1f, #ff4fd8, #7a5cff, #58c4ff, #fff6a8) border-box; border-width: 3px; box-shadow: 0 0 22px rgba(255, 160, 60, 0.55), 0 0 44px rgba(255, 79, 216, 0.3); animation: maxspin 2.4s linear infinite; }
 .card .maxed { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 13px 'Lilita One'; letter-spacing: 0.12em; color: #1a1020; padding: 2px 10px; border-radius: 8px; background: linear-gradient(90deg, #fff6a8, #ff9a1f, #ff4fd8); box-shadow: 0 0 12px rgba(255,160,60,0.8); z-index: 1; }
+/* a maxed item in the run's item bar gets the same spinning rainbow rim as a MAXED OUT card */
+.it-row .slot.maxout { border-color: transparent !important; background: linear-gradient(var(--panel2), var(--panel2)) padding-box, conic-gradient(from var(--ma, 0deg), #fff6a8, #ff9a1f, #ff4fd8, #7a5cff, #58c4ff, #fff6a8) border-box; border-width: 2px; box-shadow: 0 0 10px rgba(255, 160, 60, 0.55); animation: maxspin 2.4s linear infinite; }
 @property --ma { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes maxspin { to { --ma: 360deg; } }
 #choice-cards { padding-top: 8px; }
@@ -521,3 +523,12 @@ body.touch #sig-btn:not(.hidden) { display: block; }
 .kit-ov { font-size: 12.5px; line-height: 1.35; }
 .kv-box { margin: 4px 0; padding: 5px 9px; }
 .kit-ov p { margin: 3px 0; }
+
+/* hideout: selected talent / gear piece, in-game ascend confirm, run logs row */
+.talent.sel, .gear-grid .sel { outline: 2px solid #fff; outline-offset: 1px; }
+.ascend-confirm { margin-top: 8px; padding: 8px 10px; border: 2px solid var(--gold); border-radius: 12px; background: rgba(40, 28, 10, 0.85); font-size: 13px; text-align: left; }
+.ascend-confirm .row { justify-content: flex-start; margin-top: 6px; gap: 6px; }
+.runlogs { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; white-space: nowrap; }
+.runlogs .btn.small { padding: 3px 10px; }
+.runlogs > span { flex: 1 1 auto; }
+.btn.danger { border-color: #ff4d4d; color: #ff8080; }

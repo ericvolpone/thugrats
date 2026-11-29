@@ -21,10 +21,12 @@
 import { CONTRA_BY_ID } from './contraband.js';
 
 export const SLOTS = { ring: 2, title: 1, rep: 2, stash: 2 };
-/** Luck stops counting past this. */
-export const MAX_LUCK = 150;
-/** Crit chance stops counting past this (every 100% over the first is one more crit tier: see Run.hit). */
-export const MAX_CRIT = 4;
+/**
+ * Item caps count only the item's OWN power: luck, crit or dodge from levels,
+ * talents and gear stacks on top instead of eating into the item's room.
+ */
+export const ITEM_CAP = { dice_ring: 125, pinky_ring: 300, untouchable: 50, loan_shark: 100, blood_money: 20, hollow_tips: 100, toe_tag: 30 };
+const roomOf = (id) => (run, it) => ITEM_CAP[id] - (it?.power ?? 0);
 const fearDmg = (v) => 0.12 + v * 0.1;
 const fearSlow = (v) => Math.min(0.5, 0.3 + v * 0.04);
 const arsonBurn = (v) => 0.6 + Math.max(0, v - 100) / 100;
@@ -39,10 +41,10 @@ export const ITEMS = [
     desc: (v) => `+${pct(v)} damage`, stats: (v, s) => { s.dmg += v / 100; } },
   { id: 'pinky_ring', slot: 'ring', name: 'Pinky Ring', icon: '💍', v: 8,
     desc: (v) => `+${pct(v)} crit chance. Past 100%, crits can crit again (double crit ×1.5, triple ×1.25 more...)`, stats: (v, s) => { s.crit += v / 100; },
-    room: (run) => (MAX_CRIT - run.stats.crit) * 100 },
+    room: roomOf('pinky_ring') },
   { id: 'dice_ring', slot: 'ring', name: 'Loaded Dice Ring', icon: '🎲', v: 20,
     desc: (v) => `+${Math.round(v)} luck`, stats: (v, s) => { s.luck += v; },
-    room: (run) => MAX_LUCK - run.stats.luck },
+    room: roomOf('dice_ring') },
   { id: 'gold_ring', slot: 'ring', name: 'Gold Tooth Ring', icon: '🦷', v: 30,
     desc: (v) => `+${pct(v)} gold, +${pct(v / 2)} pickup range`, stats: (v, s) => { s.goldGain += v / 100; s.pickup *= 1 + v / 200; } },
   { id: 'mood_ring', slot: 'ring', name: 'Mood Ring', icon: '🔮', v: 18,
@@ -89,18 +91,18 @@ export const ITEMS = [
   { id: 'snitch', slot: 'rep', name: 'Snitch Network', icon: '🐀', v: 18,
     desc: (v) => `+${pct(v)} XP, chests show up ${pct(v)} more often`, stats: (v, s) => { s.xpGain += v / 100; s.chestRate += v / 100; } },
   { id: 'untouchable', slot: 'rep', name: 'Untouchable', icon: '🫥', v: 8,
-    desc: (v) => `${pct(v)} chance to dodge a hit (max 60%). Every dodge hits back (${Math.round(20 + v * 2)} damage) and gives +${pct(v * 2)} crit chance for 2s`,
+    desc: (v) => `${pct(v)} chance to dodge a hit. Every dodge hits back (${Math.round(20 + v * 2)} damage) and gives +${pct(v * 2)} crit chance for 2s`,
     stats: (v, s) => { s.dodge += v / 100; },
     onDodge: (run, it, src) => {
       const pw = it.power;
       run.buffs.untouchable = { t: 2, max: 2, fx: '#9ad8ff', stats: (s) => { s.crit += (pw * 2) / 100; } };
       if (src && src.hp != null && !src.dead) run.hit(src, (20 + pw * 2) * run.stats.dmg, null, { knock: 4, color: '#9ad8ff' });
     },
-    room: (run) => (0.6 - run.stats.dodge) * 100 },
+    room: roomOf('untouchable') },
   { id: 'loan_shark', slot: 'rep', name: 'Loan Shark', icon: '🦈', v: 12,
     desc: (v) => `${pct(v)} chance on kill to heal 3 HP; 60% of those also pay 1 gold`,
     onKill: (run, it) => { if (Math.random() < it.power / 100) { run.heal(3); if (Math.random() < 0.6) run.addGold(1, true); } },
-    room: (run, it) => 100 - (it?.power ?? 0) },
+    room: roomOf('loan_shark') },
   { id: 'made_man', slot: 'rep', name: 'Made Man', icon: '🤌', v: 0.06,
     desc: (v) => `Every kill shaves ${v.toFixed(2)}s off all ability cooldowns`,
     onKill: (run, it) => { for (const a of run.abilities) a.cd = Math.max(0, a.cd - it.power); } },
@@ -111,7 +113,7 @@ export const ITEMS = [
   { id: 'blood_money', slot: 'rep', name: 'Blood Money', icon: '🩸', v: 2.5,
     desc: (v) => `Heal for ${pct(v)} of all damage you deal (max 6% of max HP per second). Healing you can't use becomes a shield (up to 25% of max HP)`,
     stats: (v, s) => { s.lifesteal += v / 100; s.overshield = 1; },
-    room: (run, it) => 20 - (it?.power ?? 0) },
+    room: roomOf('blood_money') },
 
   // ── Crime Titles for one kind of ability (only offered when your kit can use them) ──
   { id: 'drum_mag', slot: 'title', name: 'Drum Magazine', icon: '🥁', v: 11, needs: 'gun',
@@ -119,7 +121,7 @@ export const ITEMS = [
     abil: (v, a, k) => has(a, 'gun') && (k === 'cooldown' ? [v / 100, 0] : k === 'pierce' ? [0, Math.round(v / 15)] : null) },
   { id: 'hollow_tips', slot: 'title', name: 'Hollow Tips', icon: '🔩', v: 11, needs: 'projectile',
     desc: (v) => `Projectile hits have a ${pct(v)} chance to burst, hitting everything nearby for 60% of the damage`,
-    stats: (v, s) => { s.projBurst += v / 100; }, room: (run, it) => 100 - (it?.power ?? 0) },
+    stats: (v, s) => { s.projBurst += v / 100; }, room: roomOf('hollow_tips') },
   { id: 'det_cord', slot: 'title', name: 'Det Cord', icon: '🧶', v: 9, needs: 'explosive',
     desc: (v) => `Explosions are ${pct(v)} bigger and leave burning ground for 2s (${pct(v * 1.5)} of the blast per second)`,
     stats: (v, s) => { s.blastArea += v / 100; s.blastBurn += (v * 1.5) / 100; } },
@@ -159,7 +161,7 @@ export const ITEMS = [
   { id: 'toe_tag', slot: 'title', name: 'Toe Tag', icon: '🏷️', v: 3, needs: (d) => d.base.execute != null,
     desc: (v) => `Executes reach +${pct(v)} more HP, and every execute heals ${Math.round(v)} HP`,
     abil: (v, a, k) => k === 'execute' && (a.def.base.execute != null) && [0, v / 100],
-    stats: (v, s) => { s.execHeal = v; }, room: (run, it) => 30 - (it?.power ?? 0) },
+    stats: (v, s) => { s.execHeal = v; }, room: roomOf('toe_tag') },
   { id: 'rat_poison', slot: 'title', name: 'Rat Poison', icon: '☠️', v: 14, needs: 'poison',
     desc: (v) => `Poison abilities: +${pct(v)} damage and +${pct(v)} duration`,
     abil: (v, a, k) => has(a, 'poison') && (k === 'damage' || k === 'duration' || k === 'power' ? [v / 100, 0] : null) },
@@ -211,7 +213,7 @@ const SHORT = {
 };
 /** What "maxed" means for items with a room() cap (shown in tooltips). */
 const CAP = {
-  pinky_ring: `${MAX_CRIT * 100}% crit chance`, dice_ring: `${MAX_LUCK} luck`, untouchable: '60% dodge',
+  pinky_ring: `+${ITEM_CAP.pinky_ring}% crit chance`, dice_ring: `+${ITEM_CAP.dice_ring} luck`, untouchable: `${ITEM_CAP.untouchable}% dodge (you can't go past 60% dodge in total)`,
   loan_shark: '100% chance', blood_money: '20% lifesteal', hollow_tips: '100% burst chance', toe_tag: '+30% execute',
 };
 /** Which ability tags a Contraband item works with (for tooltips/cards). */

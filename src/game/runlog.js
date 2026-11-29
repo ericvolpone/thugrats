@@ -135,8 +135,11 @@ export class RunLog {
     try {
       const all = JSON.parse(localStorage.getItem(KEY) || '[]');
       all.push(log);
-      localStorage.setItem(KEY, JSON.stringify(all.slice(-KEEP)));
-    } catch { /* storage full or blocked: the dev server copy still goes out */ }
+      // if the browser's storage is full, drop the oldest logs until the new one fits
+      for (let keep = KEEP; keep > 0; keep = Math.floor(keep / 2)) {
+        try { localStorage.setItem(KEY, JSON.stringify(all.slice(-keep))); break; } catch { /* try fewer */ }
+      }
+    } catch { /* storage blocked: the dev server copy still goes out */ }
     if (import.meta.env.DEV) {
       fetch('/__runlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(log) })
         .then((res) => res.json())
@@ -150,6 +153,16 @@ export class RunLog {
 /** Logs kept in this browser (newest last). */
 export function storedRuns() {
   try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
+}
+
+/** How much browser storage the stored logs take, in bytes (UTF-16, as the browser counts it). */
+export function runsSize() {
+  try { return (localStorage.getItem(KEY) || '').length * 2; } catch { return 0; }
+}
+
+/** Delete every stored log. */
+export function clearRuns() {
+  try { localStorage.removeItem(KEY); } catch { /* blocked */ }
 }
 
 /** Download every stored log as one JSON file. */

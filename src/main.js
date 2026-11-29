@@ -79,7 +79,7 @@ home.show();
 const padNav = new PadNav({
   input,
   onPause: () => { if (active === 'run' && run && !run.ended && !run.choice) hud.togglePause(); },
-  onBack: (layer) => { if (layer === 'pause') hud.togglePause(false); },
+  onBack: (layer) => { if (layer === 'pause') hud.togglePause(false); else if (layer === 'home') home.back(); },
 });
 
 function resize() {
@@ -125,6 +125,7 @@ window.thugrats = {
   time: (s) => { if (run) { run.time += s; run.nextWave = Math.max(run.nextWave, run.time + 5); } },
   ability: (id) => run?.addAbility(run.hero.abilities.find((a) => a.id === id)),
   god: () => { if (run) run.hurtPlayer = () => {}; },
+  home,                                   // the hideout screen
   runs: () => storedRuns(),               // run logs kept in this browser
   exportRuns: () => exportRuns(),         // download them as one JSON file
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac

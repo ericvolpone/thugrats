@@ -328,7 +328,7 @@ export class Hud {
         const it = r.items[row.dataset.slot][+row.dataset.i];
         const sl = row.firstElementChild;
         row.classList.toggle('empty', !it);
-        sl.className = it ? 'slot' : 'slot empty';
+        sl.className = it ? `slot${r.maxed.has(it.def.id) ? ' maxout' : ''}` : 'slot empty';
         sl.style.borderColor = it ? tierColor(it.tier) : '';
         sl.innerHTML = it ? `${it.def.icon}<span class="lv">${it.level}</span>` : `<span class="sl">${SLOT_LABEL[row.dataset.slot]}</span>`;
       }
