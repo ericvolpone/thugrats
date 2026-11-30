@@ -378,6 +378,12 @@ export class Hud {
   // ── live damage meter (bottom right) ───────────────────
   /** Name + icon for a damage source id (ability id, 'burn', 'godfather'). */
   dmgSource(id, run = this.run) {
+    // '<partner><<source>': a proc of one ability set off by another
+    if (id.includes('<')) {
+      const [to, from] = id.split('<');
+      const a = this.dmgSource(to, run), b = this.dmgSource(from, run);
+      return { name: `${a.name} (${b.icon} proc)`, icon: a.icon, full: `${a.name}, set off by ${b.name}` };
+    }
     const sig = run.hero.signature;
     if (sig && (id === sig.id || id === `sig_${sig.id}`)) return { name: sig.name, icon: sig.icon };
     return run.hero.abilities.find((a) => a.id === id) ?? { name: id === 'burn' ? 'Burning' : id === 'godfather' ? 'Godfather Bodyguard' : id, icon: id === 'burn' ? '🔥' : '🤵' };
@@ -411,7 +417,7 @@ export class Hud {
       const d = this.dmgSource(x.id);
       // the hatched end of the bar is overkill (damage past what the thug had left)
       const over = Math.max(0, Math.min(x.tot, x.over)), pctOver = Math.round((over / x.tot) * 100);
-      return `<div class="dm-row" title="${d.name}: ${fmtNum(Math.round(x.tot))} damage, ${pctOver}% overkill"><span class="ic">${d.icon}</span><div class="dm-bar"><i style="width:${(x.tot / top) * 100}%"></i><b class="ok" style="left:${((x.tot - over) / top) * 100}%;width:${(over / top) * 100}%"></b><span class="nm">${d.name}</span><span class="v">${pctOver >= 1 ? `<em>${pctOver}%</em> ` : ''}${fmtNum(Math.round(x.tot))}</span></div><span class="dps">${fmtNum(Math.round(x.dps))}</span></div>`;
+      return `<div class="dm-row" title="${d.full ?? d.name}: ${fmtNum(Math.round(x.tot))} damage, ${pctOver}% overkill"><span class="ic">${d.icon}</span><div class="dm-bar"><i style="width:${(x.tot / top) * 100}%"></i><b class="ok" style="left:${((x.tot - over) / top) * 100}%;width:${(over / top) * 100}%"></b><span class="nm">${d.name}</span><span class="v">${pctOver >= 1 ? `<em>${pctOver}%</em> ` : ''}${fmtNum(Math.round(x.tot))}</span></div><span class="dps">${fmtNum(Math.round(x.dps))}</span></div>`;
     }).join('') || '<div class="dm-empty">No damage yet</div>';
   }
 

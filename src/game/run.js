@@ -203,10 +203,29 @@ export class Run {
       L.next = this.time + L.icd;
       ev.src = src;
       if (ev.m && ev.x == null) { ev.x = ev.m.x; ev.z = ev.m.z; }
+      // a proc from ANOTHER ability gets its own damage-meter line ("Knives (✴️ proc)")
+      const who = partner && src?.def && src.def.id !== partner.def.id ? this.procAlias(partner, src.def.id) : partner;
       this.procDepth++;
-      try { L.proc(this, partner, ev); } finally { this.procDepth--; }
+      try { L.proc(this, who, ev); } finally { this.procDepth--; }
     }
   }
+  /**
+   * The partner ability, wrapped so damage it deals (including bullets, zones
+   * and traps it leaves behind) is credited to `<partner id><<source id>` in
+   * the damage meter instead of to the partner. Everything else (stats,
+   * cooldowns, counters) reads and writes the real ability.
+   */
+  procAlias(partner, srcId) {
+    const key = `${partner.def.id}<${srcId}`;
+    this.aliases ??= new Map();
+    let a = this.aliases.get(key);
+    if (!a || a.aliasOf !== partner) {
+      a = new Proxy(partner, { get: (t, k) => (k === 'creditId' ? key : k === 'aliasOf' ? t : t[k]) });
+      this.aliases.set(key, a);
+    }
+    return a;
+  }
+
   /**
    * Crowd check for abilities that want a pack (`need` mobs within `r`). The
    * longer an ability has been off cooldown without firing, the fewer it wants
@@ -320,7 +339,7 @@ export class Run {
       const leech = s.lifesteal + (tags?.includes('melee') ? s.meleeLeech : 0) + (tags?.includes('aura') ? s.auraLeech : 0) + (crit ? s.critLeech : 0);
       if (leech > 0) this.leech += Math.min(dmg, m.hp + dmg) * leech;
     }
-    const id = ability?.def?.id ?? (o.isBurn ? 'burn' : null);
+    const id = ability?.creditId ?? ability?.def?.id ?? (o.isBurn ? 'burn' : null);
     if (id) {
       this.dmgBy[id] = (this.dmgBy[id] ?? 0) + dmg;
       if (dmg > hpLeft) this.overBy[id] = (this.overBy[id] ?? 0) + dmg - hpLeft;

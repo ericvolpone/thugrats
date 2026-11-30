@@ -436,7 +436,8 @@ const deadeyeRange = (run) => deadeyeGun(run).stat('range') * 1.25;
 function deadeyeShot(run) {
   const p = run.player;
   if (p.dead || run.ended || run.evacuating) return;
-  const a = deadeyeGun(run);
+  // credited as "Sniper Rifle (Deadeye proc)" in the damage meter, not to the rifle itself
+  const a = run.procAlias(deadeyeGun(run), BABYFACE_SIGNATURE.id);
   const t = run.mobs.target(p.x, p.z, deadeyeRange(run), 'strongest');
   if (!t) return;
   spot(run, run.abilityById('spotter'), t);

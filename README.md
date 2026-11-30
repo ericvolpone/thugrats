@@ -89,7 +89,8 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
   Contraband or upgrade card also glows the abilities it affects.
 - **Desktop HUD:** abilities sit in columns with their modifiers listed under the icon,
   items run down the left side, and a live damage meter in the bottom right (the hatched
-  end of each bar is overkill: damage past what the thug had left) shows
+  end of each bar is overkill: damage past what the thug had left; procs one ability sets
+  off in another get their own line, like "Throwing Knives (✴️ proc)") shows
   each source's total (since the last reset) and its DPS over the last 30 seconds.
 - **Banish:** 3 per run, shared between abilities and items. Banishing rerolls the
   cards for free.
