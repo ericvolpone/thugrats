@@ -76,7 +76,10 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
 - **Abilities that want a crowd** (The Big One, Ground Pound...) lower their demand
   the longer they've been ready, so they never sit idle.
 - **Auras** (Make It Rain, Spinning Lariat, Shuriken Ring, Drone Swarm) are always
-  on: no cooldown or duration, only damage, radius and how many things orbit.
+  on: no cooldown or duration, only damage, radius and how many things orbit. They hit
+  every thug anywhere inside the radius (a faint circle on the ground shows it), at
+  objects × laps per second (up to 8 hits a second per thug), so more orbiting things
+  means faster hits. The objects spread over up to 3 rings to fill the area.
 - **Dashes** are done by a shadow copy of your hero; you never lose control.
 - **Cards** show the ability's kind (GUN · PROJECTILE, MELEE · AURA...) in the top
   left, so you can see what talents and Contraband boost it. A card that would max

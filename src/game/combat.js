@@ -11,6 +11,8 @@ import { sfx } from '../audio.js';
  * hit-contract marks and hired goons.
  */
 const MAX_B = 500, MAX_E = 300, MAX_L = 60, MAX_O = 40;
+/** Most hits per second an aura / orbit lands on one thug. */
+const AURA_MAX_RATE = 8;
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -238,6 +240,26 @@ export class Combat {
   hitDecoy(d) {
     d.hitT = 0.25;
     this.run.fx.burst(d.x, 1, d.z, '#c8a060', 2, 2.5, 0.35, 0.8);
+  }
+
+  /** A faint disc on the ground showing how far an aura reaches (made on first use). */
+  orbitDisc(o, p, R) {
+    if (!o.disc) {
+      const mat = new THREE.MeshBasicMaterial({ color: o.spark ?? o.color ?? '#ffffff', transparent: true, opacity: 0.1, depthWrite: false });
+      o.disc = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), mat);
+      o.disc.rotation.x = -Math.PI / 2;
+      this.scene.add(o.disc);
+    }
+    o.disc.position.set(p.x, 0.06, p.z);
+    o.disc.scale.setScalar(Math.max(0.01, R));
+  }
+
+  removeOrbitDisc(o) {
+    if (!o.disc) return;
+    this.scene.remove(o.disc);
+    o.disc.geometry.dispose();
+    o.disc.material.dispose();
+    o.disc = null;
   }
 
   /** Keep an always-on aura (def.aura) spinning for ability `a`; its count/radius follow the ability's stats. */
@@ -471,33 +493,45 @@ export class Combat {
       }
     }
 
-    // orbits / auras (cash, gloves, stars, drones; plain boxes for anything else)
+    // orbits / auras (cash, gloves, stars, drones; plain boxes for anything else).
+    // Damage covers the whole disc: every thug within the radius is hit on a tick
+    // whose rate is the number of objects × revolutions per second (as if each
+    // object swept past it once per lap), capped at AURA_MAX_RATE hits/s per thug.
+    // The objects are spread over 1–3 rings so the art matches the area.
     n = 0;
     const used = {};
     for (let i = this.orbits.length - 1; i >= 0; i--) {
       const o = this.orbits[i];
       o.t += dt;
       o.angle += dt * 3.6;
-      if (o.t >= o.life) { this.orbits.splice(i, 1); continue; }
+      if (o.t >= o.life) { this.removeOrbitDisc(o); this.orbits.splice(i, 1); continue; }
       const grow = o.aura ? Math.min(1, o.t * 2) : Math.min(1, o.t * 4, (o.life - o.t) * 4);
       const dmg = o.ability.stat('damage');
       const spin = o.spin ?? 3.6;
       o.angle += dt * (spin - 3.6);
+      const R = o.r * grow;
+      o.acc = (o.acc ?? 0) + dt * Math.min(AURA_MAX_RATE, (o.count * Math.abs(spin)) / TAU);
+      if (o.acc >= 1) {
+        o.acc = Math.min(o.acc - 1, 1); // never bank more than one extra tick
+        mobs.each(p.x, p.z, R + 0.4, (m) => {
+          if (m.dead) return;
+          run.hit(m, dmg, o.ability, { knock: (o.knock ?? 3) * 0.35, fromX: p.x, fromZ: p.z });
+          o.onHit?.(m);
+        });
+      }
+      if (o.aura) this.orbitDisc(o, p, R);
+      const rings = o.count >= 7 ? 3 : o.count >= 3 ? 2 : 1;
       let mesh = this.oMesh, motion = 'tumble';
       if (o.model && AURA_MODELS[o.model]) {
         mesh = this.auraMeshes[o.model] ??= this.inst(AURA_MODELS[o.model](), MATS.flat, MAX_O);
         motion = AURA_MOTION[o.model];
       }
       for (let k = 0; k < o.count; k++) {
-        const a = o.angle + (k / o.count) * TAU;
-        const x = p.x + Math.sin(a) * o.r * grow, z = p.z + Math.cos(a) * o.r * grow;
-        mobs.each(x, z, 0.7, (m) => {
-          const last = o.hitT.get(m.id) ?? -9;
-          if (run.time - last < 0.45) return;
-          o.hitT.set(m.id, run.time);
-          run.hit(m, dmg, o.ability, { knock: o.knock ?? 3, fromX: p.x, fromZ: p.z });
-          o.onHit?.(m);
-        });
+        // ring ri (outer first) at 100% / ~65% / ~35% of the radius, each ring offset so they don't line up
+        const ri = k % rings, perRing = Math.ceil((o.count - ri) / rings), j = Math.floor(k / rings);
+        const rr = rings === 1 ? R : R * (1 - (ri / rings) * 0.95);
+        const a = o.angle * (ri % 2 ? -0.8 : 1) + (j / perRing) * TAU + ri * 0.9;
+        const x = p.x + Math.sin(a) * rr, z = p.z + Math.cos(a) * rr;
         const c = used[mesh.uuid] ?? 0;
         if (c < MAX_O) {
           const bob = Math.sin(run.time * 5 + k) * 0.15;
@@ -629,6 +663,7 @@ export class Combat {
   dispose() {
     for (const k of ['bMesh', 'eMesh', 'lMesh', 'oMesh']) this.scene.remove(this[k]);
     for (const m of Object.values(this.auraMeshes)) this.scene.remove(m);
+    for (const o of this.orbits) this.removeOrbitDisc(o);
     for (const z of this.zones) this.scene.remove(z.mesh);
     for (const d of this.decoys) this.scene.remove(d.g, d.ring);
     for (const t of this.traps) this.scene.remove(t.mesh);
