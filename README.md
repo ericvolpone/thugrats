@@ -50,7 +50,16 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
 ## The loop
 
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**
-  (maps × difficulty), **Talents**, **Gear**, **Kit** and **Rep**.
+  (maps × difficulty), **Talents**, **Gear**, **Kit** and **Rep** (your Rep total, upgrades
+  and run logs).
+- **Build planner (Kit tab):** every ability with how many learned talents feed it
+  (learned / possible), its **essential talents** (⚡: one ability sets off another; the
+  partner's icon lights up once learned) and the worn gear pieces / active set bonuses
+  that feed it. Tap one for the full list. **★** makes it your starting ability (after
+  your first ascension), **+ / −** adds it to or removes it from your build (up to 5),
+  **Reset** clears it. Planned abilities glow with a bold yellow frame and a 🛠 BUILD tag
+  when a level-up offers them, and are marked in the Play tab's starting-ability picker.
+  Planning never changes what you're offered.
 - **Progress is per hero:** every hero clears each map and difficulty on their own
   (clearing a map unlocks its next difficulty and the next map for that hero), so each
   hero farms their own gear sets from the start.

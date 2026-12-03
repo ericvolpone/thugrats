@@ -565,7 +565,10 @@ export class Hud {
       let html = '';
       if (card.type === 'newAbility') {
         col = '#f2c037';
-        html = `<span class="kind">${kindText(card.def)}</span><span class="tag">NEW ABILITY</span><div class="tier">Ability ${r.abilities.length + 1}/5</div><div class="ic">${card.def.icon}</div><div class="nm">${card.def.name}</div><div class="what">${card.def.desc}</div>`;
+        // an ability from the hero's planned build (Kit tab) gets a bold yellow frame and a BUILD tag
+        const planned = Save.hero(r.hero.id).build?.includes(card.def.id);
+        if (planned) b.classList.add('planned');
+        html = `<span class="kind">${kindText(card.def)}</span><span class="tag">${planned ? '🛠 BUILD' : 'NEW ABILITY'}</span><div class="tier">Ability ${r.abilities.length + 1}/5</div><div class="ic">${card.def.icon}</div><div class="nm">${card.def.name}</div><div class="what">${card.def.desc}</div>`;
       } else if (card.type === 'abilityUp') {
         const a = card.ability, up = card.up;
         const have = up.kind === 'pct' ? (a.inc[up.stat] ?? 0) * 100 : (a.add[up.stat] ?? 0);

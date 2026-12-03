@@ -7,9 +7,10 @@ const KEY = 'thugrats.save.v1';
 /**
  * hero: level/xp (resets on ascension), peak (highest level ever, sets talent points),
  * asc (ascension level), tokens (gear upgrade tokens), gear {pieceId: tier 0..4},
- * equip {slot: pieceId}, startAbility (chosen after the first ascension).
+ * equip {slot: pieceId}, startAbility (chosen after the first ascension),
+ * build [ability ids] (planned in the Kit tab; highlighted when offered in a run).
  */
-const blankHero = () => ({ level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, runs: 0, bestKills: 0 });
+const blankHero = () => ({ level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, build: [], runs: 0, bestKills: 0 });
 
 /** v1 -> v2: old gear retired (no refund); ascension fields added.
  *  v2 -> v3: hero identity rework. Every hero starts over (levels, talents, gear,
@@ -50,6 +51,8 @@ function write() {
   } catch { /* private mode etc. */ }
 }
 
+/** A planned build holds as many abilities as a run can (5). */
+export const BUILD_MAX = 5;
 export const HERO_MAX_LEVEL = 50;
 /** Talent points cap out at level 50 (one per level after the first). */
 export const MAX_TALENT_POINTS = HERO_MAX_LEVEL - 1;
@@ -65,7 +68,7 @@ export const Save = {
   hero(id) {
     if (!data.heroes[id]) data.heroes[id] = blankHero();
     const h = data.heroes[id];
-    h.gear ??= {}; h.equip ??= {}; h.clears ??= {}; h.asc ??= 0; h.tokens ??= 0; h.peak ??= h.level;
+    h.gear ??= {}; h.equip ??= {}; h.clears ??= {}; h.asc ??= 0; h.tokens ??= 0; h.peak ??= h.level; h.build ??= [];
     return h;
   },
   /** Returns the number of levels gained. */
@@ -102,6 +105,17 @@ export const Save = {
   },
   setStartAbility(id, abilityId) {
     this.hero(id).startAbility = abilityId;
+    write();
+  },
+  /** Add / remove an ability from the hero's planned build (at most BUILD_MAX). */
+  toggleBuild(id, abilityId, on = !this.hero(id).build.includes(abilityId)) {
+    const h = this.hero(id);
+    h.build = h.build.filter((x) => x !== abilityId);
+    if (on && h.build.length < BUILD_MAX) h.build.push(abilityId);
+    write();
+  },
+  clearBuild(id) {
+    this.hero(id).build = [];
     write();
   },
   setTalent(id, talentId, rank) {

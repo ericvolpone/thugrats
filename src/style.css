@@ -537,3 +537,44 @@ body.touch #sig-btn:not(.hidden) { display: block; }
 .runlogs .btn.small { padding: 3px 10px; }
 .runlogs > span { flex: 1 1 auto; }
 .btn.danger { border-color: #ff4d4d; color: #ff8080; }
+
+/* ── Kit tab build planner ── */
+.build-head { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.build-head > b { color: var(--gold); white-space: nowrap; }
+.build-head .bh-icons { flex: 1; font-size: 17px; letter-spacing: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.build-head .bh-icons .muted { font-size: 11px; letter-spacing: 0; }
+.build-head .bh-icons .star { filter: drop-shadow(0 0 4px #ffe14d); }
+.kit-rows { display: flex; flex-direction: column; gap: 2px; }
+.kr { display: grid; grid-template-columns: minmax(0, 1fr) 38px 54px 26px 26px 26px; gap: 4px; align-items: center; padding: 1px 4px; border-radius: 8px; border: 1px solid transparent; font-size: 12px; }
+.kr.in { background: rgba(255, 225, 77, 0.08); border-color: rgba(255, 225, 77, 0.45); }
+.kr.sel { outline: 1px solid var(--gold); }
+.kr-legend { color: var(--muted); font-size: 11px; text-align: center; padding-bottom: 0; }
+.kr-legend span:first-child { text-align: left; }
+.kr-name { display: flex; gap: 5px; align-items: center; background: none; border: 0; color: var(--text); text-align: left; padding: 2px 0; min-width: 0; font-size: 12px; }
+.kr-name span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kr-name .ic { font-size: 15px; flex: none; }
+.kr-name i { font-style: normal; color: #ffe14d; }
+.kr-n { text-align: center; color: var(--muted); }
+.kr-n.on { color: #fff3b0; font-weight: 700; }
+.kr-ess { text-align: center; white-space: nowrap; overflow: hidden; font-size: 13px; }
+.kr-ess span { opacity: 0.35; }
+.kr-ess span.on { opacity: 1; }
+.kr-btn { width: 24px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid #4a3d4e; background: #2a2030; color: var(--text); font-size: 13px; line-height: 1; }
+.kr-btn.on { color: #ffe14d; border-color: #ffe14d; }
+.kr-btn.add { color: #7fd67f; }
+.kr-btn.rm { color: #ff8080; }
+.kr-btn:disabled { opacity: 0.3; }
+.ab-info .kf { font-size: 12px; opacity: 0.55; margin: 2px 0; }
+.ab-info .kf.on { opacity: 1; color: #ffe9a0; }
+.ab-info .kf-row { font-size: 11px; margin-top: 3px; line-height: 1.7; }
+.ab-info .kt { display: inline-block; background: rgba(255,255,255,0.06); border-radius: 6px; padding: 0 5px; margin: 0 2px 2px 0; opacity: 0.5; }
+.ab-info .kt.on { opacity: 1; background: rgba(242,192,55,0.15); }
+details.kit-ov { margin-top: 6px; }
+details.kit-ov > summary { cursor: pointer; font-size: 13px; }
+details.kit-ov > summary b { color: var(--gold); }
+/* starting-ability picker: abilities in your build */
+.start-ab.inbuild { border-color: #ffe14d; }
+.start-ab.inbuild.on { box-shadow: 0 0 10px rgba(255, 225, 77, 0.8); }
+/* level-up card for an ability in your planned build */
+.card.planned { border-width: 3px; border-color: #ffe14d; box-shadow: 0 0 18px rgba(255, 225, 77, 0.6), inset 0 0 14px rgba(255, 225, 77, 0.15); }
+.card.planned .tag { background: #ffe14d; color: #1a1205; font-size: 11px; }

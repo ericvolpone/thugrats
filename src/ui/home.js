@@ -4,7 +4,8 @@ import { createHeroModel, MATS } from '../assets/models.js';
 import { PROPS } from '../assets/props.js';
 import { MAPS, DIFFICULTIES } from '../data/maps.js';
 import { TIERS, tierColor } from '../data/tiers.js';
-import { Save, heroXpToNext, HERO_MAX_LEVEL } from '../save.js';
+import { Save, heroXpToNext, HERO_MAX_LEVEL, BUILD_MAX } from '../save.js';
+import { abilityFit } from '../data/buildmap.js';
 import { BOSSES } from '../data/mobs.js';
 import { GEAR_SLOTS, SLOT_ICON, TITAN_DROPS, pieceEffect, wornSets } from '../data/gear.js';
 import { ACCOUNT_UPGRADES } from '../data/account.js';
@@ -122,7 +123,7 @@ export class HomeScreen {
     const maxed = prof.level >= HERO_MAX_LEVEL;
     const asc = (n) => (n > 0 ? ` <span class="asc" title="Ascension ${n}">✦${n}</span>` : '');
     this.root.innerHTML = '';
-    const title = el('div', 'home-title', `<h1>THUGRATS</h1><div class="sub">the hideout</div><div class="spacer"></div><div class="rep-chip" title="Rep — account-wide, earned by every run">🤝 ${Save.rep} Rep</div>`);
+    const title = el('div', 'home-title', `<h1>THUGRATS</h1><div class="sub">the hideout</div><div class="spacer"></div>`);
     const mini = el('div', 'roster-mini');
     for (const hh of HEROES) {
       const b = el('button', `${hh.id === this.heroId ? 'sel' : ''} ${hh.locked ? 'locked' : ''}`, hh.locked ? '🔒' : hh.icon ?? '👶');
@@ -198,8 +199,9 @@ export class HomeScreen {
       const pick = el('div', 'start-pick', '<div class="note" style="margin:0 0 6px">✦ <b>Starting ability</b> (unlocked by ascending)</div>');
       const row = el('div', 'start-row');
       for (const a of h.abilities.filter((x) => !x.noStart)) { // meter / setup abilities can't open a run
-        const b = el('button', `start-ab ${a.id === cur ? 'on' : ''}`, a.icon);
-        b.title = `${a.name} — ${a.desc}`;
+        const inB = prof.build.includes(a.id);
+        const b = el('button', `start-ab ${a.id === cur ? 'on' : ''} ${inB ? 'inbuild' : ''}`, a.icon);
+        b.title = `${a.name}${inB ? ' (in your build)' : ''} — ${a.desc}`;
         b.onclick = () => { sfx('click'); Save.setStartAbility(h.id, a.id); this.render(); };
         row.appendChild(b);
       }
@@ -509,34 +511,85 @@ export class HomeScreen {
     const sid = prof.asc > 0 && prof.startAbility ? prof.startAbility : h.start;
     // pairs may name an ability by id or by its display name (or the signature move)
     const ab = (id) => h.abilities.find((a) => a.id === id || a.name === id) ?? (h.signature && (h.signature.id === id || h.signature.name === id) ? h.signature : null);
-    const o = h.overview ?? {};
-    const res = h.resource, sig = h.signature;
-    const ov = el('div', 'kit-ov');
-    ov.innerHTML = `<div class="kv-head"><b>${h.icon} ${h.title}</b>${o.tagline ? ` <span class="muted">— ${o.tagline}</span>` : ''}</div>
-      ${o.playstyle ? `<p>${o.playstyle}</p>` : `<p>${h.blurb}</p>`}
-      ${res ? `<div class="kv-box"><b>${res.icon} ${res.name} (meter under your HP)</b><p>${o.meter ?? res.desc ?? ''}</p></div>` : ''}
-      ${sig ? `<div class="kv-box sig"><b>${sig.icon} Signature: ${sig.name}</b><p>${sig.desc}</p><p class="muted">Auto by default · Manual in the pause menu: Ⓨ / F / ★.</p></div>` : ''}
-      ${o.tips?.length ? `<details class="kv-tips"><summary><b>💡 Tips</b></summary><ul>${o.tips.map((t) => `<li>${t}</li>`).join('')}</ul></details>` : ''}
-      ${o.pairs?.length ? `<details class="kv-pairs"><summary><b>🔗 Good pairs</b> <span class="muted">${o.pairs.map((p) => `${ab(p.a)?.icon ?? ''}${ab(p.b)?.icon ?? ''}`).join('  ')}</span></summary>${o.pairs.map((p) => `<div class="kv-pair"><span>${ab(p.a)?.icon ?? ''}${ab(p.b)?.icon ?? ''}</span><span><b>${ab(p.a)?.name ?? p.a} + ${ab(p.b)?.name ?? p.b}</b> — ${p.why}</span></div>`).join('')}</details>` : ''}`;
-    body.appendChild(ov);
-    body.appendChild(el('div', 'note', `Starts with <b>${ab(sid)?.name ?? ''}</b>${prof.asc > 0 ? ' (change it in the Play tab)' : ' (ascend to choose)'}. Level-ups offer new abilities (up to 5 per run) or upgrades. Everything fires on its own; you move.`));
-    // compact ability chips; tap one to read it (keeps the tab on one screen)
-    const list = el('div', 'ab-chips');
+    const worn = GEAR_SLOTS.map((slot) => Save.equipped(h.id, slot)).filter(Boolean);
+    const setsOn = wornSets(h.sets, worn, (id) => Save.gearTier(h.id, id));
+    const fits = Object.fromEntries(h.abilities.map((a) => [a.id, abilityFit(h, a.id, prof.talents, worn, setsOn)]));
+    const build = prof.build;
+
+    // ── build planner: abilities on top, what feeds each, ★ start / + build / − ──
+    const head = el('div', 'build-head', `<b>🛠 Build</b> <span class="bh-icons">${build.map((id) => `<span class="${id === sid ? 'star' : ''}" title="${ab(id)?.name ?? ''}">${ab(id)?.icon ?? ''}</span>`).join('') || '<span class="muted">plan up to 5 abilities: they glow when a run offers them</span>'}</span><span class="muted">${build.length}/${BUILD_MAX}</span>`);
+    const reset = el('button', 'btn ghost small', 'Reset');
+    reset.disabled = !build.length;
+    reset.onclick = () => { sfx('click'); Save.clearBuild(h.id); this.render(); };
+    head.appendChild(reset);
+    body.appendChild(head);
+    const rows = el('div', 'kit-rows');
+    rows.appendChild(el('div', 'kr kr-legend', '<span>Ability</span><span title="Learned talents that feed it / talents that could">🎓</span><span title="Essential talents: one ability sets off another">⚡</span><span title="Worn gear pieces and active set bonuses that feed it">🧥</span><span></span><span></span>'));
     const info = el('div', 'talent-info ab-info');
     const show = (a) => {
       this.selAbility = a.id;
-      info.innerHTML = `<b>${a.icon} ${a.name}</b> <span class="muted">${a.tags.join(' · ')}</span><div style="margin-top:4px">${a.desc}</div>`;
-      list.querySelectorAll('.ab-chip').forEach((c) => c.classList.toggle('sel', c.dataset.id === a.id));
+      rows.querySelectorAll('.kr[data-id]').forEach((r) => r.classList.toggle('sel', r.dataset.id === a.id));
+      info.innerHTML = this.kitAbilityInfo(h, a, fits[a.id], prof);
     };
     for (const a of h.abilities) {
-      const c = el('button', 'ab-chip', `<span class="ic">${a.icon}</span><span>${a.name}</span>`);
-      c.dataset.id = a.id;
-      c.title = a.desc;
-      c.onclick = () => { sfx('click'); show(a); };
-      list.appendChild(c);
+      const f = fits[a.id];
+      const inB = build.includes(a.id), isStart = a.id === sid;
+      const row = el('div', `kr ${inB ? 'in' : ''}`);
+      row.dataset.id = a.id;
+      const name = el('button', 'kr-name', `<span class="ic">${a.icon}</span><span>${a.name}</span>${isStart ? '<i title="Starting ability">★</i>' : ''}`);
+      name.onclick = () => { sfx('click'); show(a); };
+      name.addEventListener('padfocus', () => show(a));
+      const ess = f.essential.length
+        ? f.essential.map((e) => `<span class="${e.learned ? 'on' : ''}" title="${e.t.name}: ${ab(e.from)?.name} sets off ${ab(e.to)?.name}${e.learned ? '' : ' (not learned)'}">${ab(e.partner)?.icon ?? ''}</span>`).join('')
+        : '<span class="muted">·</span>';
+      const gearN = f.gear.reduce((n, g) => n + (g.kind === 'pieces' ? g.n : 1), 0);
+      row.append(name,
+        el('span', `kr-n ${f.learned.length ? 'on' : ''}`, `${f.learned.length}/${f.talents.length}`),
+        el('span', 'kr-ess', ess),
+        el('span', `kr-n ${gearN ? 'on' : ''}`, `${gearN || '·'}`));
+      const star = el('button', `kr-btn ${isStart ? 'on' : ''}`, '★');
+      star.disabled = prof.asc <= 0 || a.noStart || isStart;
+      star.title = a.noStart ? "Can't open a run" : prof.asc <= 0 ? 'Ascend once to pick your starting ability' : isStart ? 'Starting ability' : 'Make it your starting ability';
+      star.onclick = () => { sfx('select'); Save.setStartAbility(h.id, a.id); if (!Save.hero(h.id).build.includes(a.id)) Save.toggleBuild(h.id, a.id, true); this.selAbility = a.id; this.render(); };
+      const tog = el('button', `kr-btn ${inB ? 'rm' : 'add'}`, inB ? '−' : '+');
+      tog.disabled = !inB && build.length >= BUILD_MAX;
+      tog.title = inB ? 'Remove from build' : build.length >= BUILD_MAX ? 'Build is full (5)' : 'Add to build';
+      tog.onclick = () => { sfx('click'); Save.toggleBuild(h.id, a.id); this.selAbility = a.id; this.render(); };
+      row.append(star, tog);
+      rows.appendChild(row);
     }
-    body.appendChild(list);
+    body.appendChild(rows);
     body.appendChild(info);
     show(h.abilities.find((a) => a.id === this.selAbility) ?? ab(sid) ?? h.abilities[0]);
+
+    // ── hero overview (collapsed so the planner stays on one screen) ──
+    const o = h.overview ?? {};
+    const res = h.resource, sig = h.signature;
+    const ov = el('details', 'kit-ov');
+    ov.innerHTML = `<summary><b>${h.icon} ${h.title}</b>${o.tagline ? ` <span class="muted">— ${o.tagline}</span>` : ''}</summary>
+      ${o.playstyle ? `<p>${o.playstyle}</p>` : `<p>${h.blurb}</p>`}
+      ${res ? `<div class="kv-box"><b>${res.icon} ${res.name} (meter under your HP)</b><p>${o.meter ?? res.desc ?? ''}</p></div>` : ''}
+      ${sig ? `<div class="kv-box sig"><b>${sig.icon} Signature: ${sig.name}</b><p>${sig.desc}</p><p class="muted">Auto by default · Manual in the pause menu: Ⓨ / F / ★.</p></div>` : ''}
+      ${o.tips?.length ? `<b>💡 Tips</b><ul>${o.tips.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+      ${o.pairs?.length ? `<b>🔗 Good pairs</b>${o.pairs.map((p) => `<div class="kv-pair"><span>${ab(p.a)?.icon ?? ''}${ab(p.b)?.icon ?? ''}</span><span><b>${ab(p.a)?.name ?? p.a} + ${ab(p.b)?.name ?? p.b}</b> — ${p.why}</span></div>`).join('')}` : ''}`;
+    body.appendChild(ov);
+  }
+
+  /** Detail box for one ability in the Kit planner: what it does and what feeds it. */
+  kitAbilityInfo(h, a, f, prof) {
+    const name = (id) => h.abilities.find((x) => x.id === id)?.name ?? id;
+    const icon = (id) => h.abilities.find((x) => x.id === id)?.icon ?? '';
+    const ess = f.essential.map((e) => `<div class="kf ${e.learned ? 'on' : ''}">⚡ <b>Essential:</b> ${icon(e.from)} ${name(e.from)} sets off ${icon(e.to)} ${name(e.to)} <span class="muted">(${e.t.icon} ${e.t.name}${e.learned ? '' : ', not learned'})</span></div>`).join('');
+    const essIds = new Set(f.essential.map((e) => e.t.id));
+    const tal = f.talents.filter((x) => !essIds.has(x.t.id)).map((x) => {
+      const r = prof.talents[x.t.id] ?? 0;
+      return `<span class="kt ${r ? 'on' : ''}" title="${String(x.t.desc(Math.max(1, r))).replace(/<[^>]+>/g, '').replace(/"/g, '&quot;')}">${x.t.icon} ${x.t.name} ${r}/${x.t.max}</span>`;
+    }).join('');
+    const gear = f.gear.map((g) => (g.kind === 'pieces'
+      ? `<span class="kt on">${g.set.icon} ${g.n} ${g.set.name} piece${g.n > 1 ? 's' : ''}</span>`
+      : `<span class="kt on" title="${String(g.set.bonus[g.n].desc(1)).replace(/"/g, '&quot;')}">${g.set.icon} ${g.set.name} (${g.n})</span>`)).join('');
+    return `<b>${a.icon} ${a.name}</b> <span class="muted">${a.tags.join(' · ')}</span><div style="margin:3px 0">${a.desc}</div>
+      ${ess}${tal ? `<div class="kf-row"><span class="muted">Talents:</span> ${tal}</div>` : ''}
+      <div class="kf-row"><span class="muted">Gear:</span> ${gear || '<span class="muted">nothing worn feeds it</span>'}</div>`;
   }
 }
