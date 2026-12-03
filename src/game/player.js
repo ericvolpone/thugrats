@@ -81,11 +81,16 @@ export class Player {
       this.grounded = false;
       run.fx.burst(this.x, this.y + 0.1, this.z, '#d8d2c8', 5, 2, 0.3, 0.7);
     }
+    const wasGrounded = this.grounded;
     this.vy -= GRAVITY * dt;
     this.y += this.vy * dt;
+    // decks overhead: bump your head instead of jumping through them
+    const ceil = run.world.ceilAt(this.x, this.z, this.y + 0.3);
+    if (ceil < Infinity && this.y + 1.9 > ceil && this.vy > 0) { this.y = Math.max(this.ground, ceil - 1.9); this.vy = 0; }
     this.ground = run.world.groundAt(this.x, this.z, this.y);
-    if (this.y <= this.ground) {
-      if (!this.grounded && this.vy < -6) run.fx.burst(this.x, this.ground + 0.1, this.z, '#d8d2c8', 6, 2.5, 0.3, 0.7);
+    if (this.y <= this.ground || (wasGrounded && this.vy <= 0 && this.y - this.ground < 0.5)) {
+      // land (no fall damage, ever), or stick to the floor walking down a ramp
+      if (!wasGrounded && this.vy < -6) run.fx.burst(this.x, this.ground + 0.1, this.z, '#d8d2c8', 6, 2.5, 0.3, 0.7);
       this.y = this.ground;
       this.vy = 0;
       this.grounded = true;

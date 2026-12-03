@@ -208,6 +208,17 @@ registerMob('strongman', () => adult({ shirt: '#f4f4f4', pants: '#111', belt: '#
 registerMob('fortune_teller', () => adult({ shirt: '#5a2a8a', dress: '#3a1a6a', hat: 'bun', hair: '#2a1a0a', prop: 'cards', apron: '#c9a227', glasses: '#c9a227', belt: false }));
 registerMob('captain_coney', () => adult({ shirt: '#2c6bb8', pants: '#f4f4f4', hat: 'captain', cape: '#e0281e', collar: '#f2c94c', badge: true, girth: 1.6, belly: true, mustache: true, hair: '#eee', prop: 'mic' }));
 
+// The Heights
+registerMob('hardhat', () => adult({ shirt: '#ff8a1e', vest: '#e6f23a', pants: '#3a4a6a', hat: 'hardhat', hatColor: '#f2c037', prop: 'wrench', girth: 1.15, belly: true }));
+registerMob('window_washer', () => adult({ shirt: '#4aa0c8', pants: '#2a4a6a', vest: '#e6f23a', hat: 'cap', hatColor: '#f2f2f2', prop: 'bottle', belt: '#e8a020' }));
+registerMob('transit_cop', () => adult({ shirt: '#2a3a5a', pants: '#1a2238', hat: 'cop', hatColor: '#1a2238', badge: true, prop: 'baton', mustache: true }));
+registerMob('riveter', () => adult({ shirt: '#6a4a3a', pants: '#2a2a2a', apron: '#8a6a4a', hat: 'hardhat', hatColor: '#d8d8d8', prop: 'wrench', glasses: '#333' }));
+registerMob('ironworker', () => adult({ shirt: '#3a3a40', pants: '#2a3040', vest: '#ff8a1e', hat: 'hardhat', hatColor: '#e8e8e8', prop: 'wrench', girth: 1.45, belly: true, mustache: true, skin: '#c8906a' }));
+registerMob('building_inspector', () => adult({ shirt: '#e8e4d8', pants: '#4a4a3a', vest: '#e6f23a', hat: 'hardhat', hatColor: '#f4f4f4', prop: 'clipboard', glasses: '#111', tie: '#2a4a7a', belly: true, girth: 1.3 }));
+registerMob('wrecking_wanda', () => adult({ shirt: '#c8501e', pants: '#2a3a5a', vest: '#e6f23a', hat: 'hardhat', hatColor: '#f2c037', prop: 'wrench', girth: 1.6, belly: true, hair: '#6a3a1a', glasses: '#222' }));
+registerMob('union_boss', () => adult({ shirt: '#5a2a2a', pants: '#2a2a2a', collar: '#f2c037', hat: 'cap', hatColor: '#2a2a2a', prop: 'mic', girth: 1.6, belly: true, mustache: true, hair: '#bbb', tie: '#f2c037' }));
+registerMob('the_developer', () => adult({ shirt: '#f4f4f4', pants: '#1a1a22', vest: '#1a1a22', tie: '#7dff9a', cape: '#1a3a2a', collar: '#c9a227', hat: 'none', hair: '#e8d8a0', prop: 'clipboard', girth: 1.4, glasses: '#c9a227' }));
+
 registerMob('pet_bulldog', () => {
   const g = quadruped({ fur: '#c9a27a', belly: '#f1e3cf', ear: '#8a6a4a', size: 0.85, ears: 0.1 });
   const collar = paint(new THREE.TorusGeometry(0.17, 0.035, 4, 10).rotateY(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.48 * 0.85, 0.3 * 0.85), C('#d6262a'));

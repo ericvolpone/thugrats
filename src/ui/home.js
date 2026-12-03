@@ -567,6 +567,7 @@ export class HomeScreen {
     const res = h.resource, sig = h.signature;
     const ov = el('details', 'kit-ov');
     ov.innerHTML = `<summary><b>${h.icon} ${h.title}</b>${o.tagline ? ` <span class="muted">— ${o.tagline}</span>` : ''}</summary>
+      ${h.levelStat ? `<p><b>Every run level:</b> +3 max HP, +1% damage, +1 luck and <b>${h.levelStat.text}</b> (${h.name.split(' ')[0]}'s own).</p>` : ''}
       ${o.playstyle ? `<p>${o.playstyle}</p>` : `<p>${h.blurb}</p>`}
       ${res ? `<div class="kv-box"><b>${res.icon} ${res.name} (meter under your HP)</b><p>${o.meter ?? res.desc ?? ''}</p></div>` : ''}
       ${sig ? `<div class="kv-box sig"><b>${sig.icon} Signature: ${sig.name}</b><p>${sig.desc}</p><p class="muted">Auto by default · Manual in the pause menu: Ⓨ / F / ★.</p></div>` : ''}

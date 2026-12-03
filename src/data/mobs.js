@@ -5,10 +5,12 @@
  * speed: units/s · hp · dmg: melee hit · atkCd: seconds between melee hits ·
  * reach: melee reach beyond touching · ranged: { dmg, range, cd, speed, keep, color }
  * (keep = distance the mob tries to hold) · radius: body size · xp · gold: drop chance
+ * fly: hover height (flies over everything and rises to a hero on a deck) ·
+ * climb: scales walls straight up to a hero above instead of a charged high jump
  */
 export const MOBS = {
   // Chinatown
-  alley_cat: { name: 'Alley Cat', h: 0.7, model: 'alley_cat', speed: 6.0, hp: 10, dmg: 4, atkCd: 0.8, reach: 0.4, radius: 0.42, xp: 1, gold: 0.08 },
+  alley_cat: { name: 'Alley Cat', h: 0.7, model: 'alley_cat', speed: 6.0, hp: 10, dmg: 4, atkCd: 0.8, reach: 0.4, radius: 0.42, xp: 1, gold: 0.08, climb: true },
   tourist: { name: 'Tourist', model: 'tourist', speed: 2.9, hp: 24, dmg: 5, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.25,
     ranged: { dmg: 6, range: 12, cd: 2.4, speed: 12, keep: 9, color: '#ffffff', size: 0.3 } },
   health_inspector: { name: 'Health Inspector', model: 'health_inspector', speed: 3.5, hp: 30, dmg: 9, atkCd: 1.1, reach: 0.6, radius: 0.55, xp: 2, gold: 0.16 },
@@ -38,6 +40,14 @@ export const MOBS = {
   bouncer: { name: 'Bouncer', model: 'bouncer', speed: 2.8, hp: 120, dmg: 20, atkCd: 1.7, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35 },
   dealer: { name: 'Card Dealer', model: 'dealer', speed: 3.2, hp: 28, dmg: 6, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.25,
     ranged: { dmg: 6, range: 12, cd: 2.4, speed: 15, keep: 9, color: '#ff4d6d', size: 0.2, spread: 3 } },
+  // The Heights
+  hardhat: { name: 'Hard Hat', model: 'hardhat', speed: 3.5, hp: 30, dmg: 9, atkCd: 1.2, reach: 0.6, radius: 0.6, xp: 2, gold: 0.15 },
+  window_washer: { name: 'Window Washer', model: 'window_washer', speed: 3.7, hp: 26, dmg: 8, atkCd: 1.1, reach: 0.5, radius: 0.55, xp: 3, gold: 0.18, climb: true },
+  transit_cop: { name: 'Transit Cop', model: 'transit_cop', speed: 3.9, hp: 34, dmg: 9, atkCd: 1.1, reach: 0.6, radius: 0.55, xp: 2, gold: 0.16 },
+  riveter: { name: 'Riveter', model: 'riveter', speed: 3.0, hp: 30, dmg: 6, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.22,
+    ranged: { dmg: 9, range: 13, cd: 2.4, speed: 13, keep: 9, color: '#c8c8d0', size: 0.22 } },
+  ironworker: { name: 'Ironworker', model: 'ironworker', speed: 2.6, hp: 130, dmg: 19, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35 },
+
   security: { name: 'Casino Security', model: 'security', speed: 3.8, hp: 38, dmg: 10, atkCd: 1.1, reach: 0.6, radius: 0.6, xp: 2, gold: 0.18 },
 };
 
@@ -136,6 +146,38 @@ export const BOSSES = {
       { type: 'barrage', cd: 4, count: 8, dmg: 14, speed: 18, spread: 0.8, color: '#f2c037' },
       { type: 'rain', cd: 9, count: 8, radius: 2.6, area: 11, delay: 1.5, dmg: 30, label: 'Fireworks' },
       { type: 'summon', cd: 17, mob: 'mascot', count: 4 },
+    ],
+  },
+  building_inspector: {
+    name: 'Inspector Plumb', title: 'Building Code Enforcement', model: 'building_inspector', scale: 1.9, hp: 1700, dmg: 23, speed: 3.3, radius: 1.2,
+    mechanics: [
+      { type: 'slam', cd: 6, radius: 3.5, delay: 1.2, dmg: 28 },
+      { type: 'barrage', cd: 7, count: 6, dmg: 12, speed: 16, spread: 0.6, color: '#c8c8d0' },
+    ],
+  },
+  wrecking_wanda: {
+    name: 'Wrecking Ball Wanda', title: 'Crane Operator', model: 'wrecking_wanda', scale: 3.0, hp: 10500, dmg: 31, speed: 2.8, radius: 2, titan: true,
+    mechanics: [
+      { type: 'rain', cd: 7, count: 8, radius: 2.6, area: 11, delay: 1.5, dmg: 30, label: 'Falling Girders' },
+      { type: 'slam', cd: 8, radius: 4, delay: 1.3, dmg: 34, count: 3, spread: 5 },
+      { type: 'cone', cd: 9, angle: 100, length: 12, delay: 1.1, dmg: 36 },
+    ],
+  },
+  union_boss: {
+    name: 'Union Boss Murphy', title: 'Local 42', model: 'union_boss', scale: 3.0, hp: 12000, dmg: 32, speed: 3.2, radius: 2, titan: true,
+    mechanics: [
+      { type: 'charge', cd: 8, length: 22, width: 3, delay: 1.0, dmg: 38 },
+      { type: 'nova', cd: 6, count: 16, dmg: 14, speed: 9, color: '#f2c037' },
+      { type: 'summon', cd: 15, mob: 'hardhat', count: 8 },
+    ],
+  },
+  the_developer: {
+    name: 'The Developer', title: 'Owns the Skyline', model: 'the_developer', scale: 3.4, hp: 24000, dmg: 41, speed: 3.0, radius: 2.2, titan: true, final: true,
+    mechanics: [
+      { type: 'donut', cd: 12, inner: 4.5, outer: 14, delay: 1.8, dmg: 45 },
+      { type: 'cross', cd: 9, length: 28, width: 3, delay: 1.4, dmg: 42 },
+      { type: 'barrage', cd: 5, count: 8, dmg: 14, speed: 18, spread: 0.8, color: '#7dff9a' },
+      { type: 'summon', cd: 18, mob: 'ironworker', count: 4 },
     ],
   },
   lunch_lady: {

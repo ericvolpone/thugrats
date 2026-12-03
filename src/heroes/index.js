@@ -22,7 +22,8 @@ import { registerHero } from '../assets/models.js';
 import { buildBaby } from '../assets/baby.js';
 
 /**
- * Hero roster. Each hero: model look, base stats, the starting ability, the
+ * Hero roster. Each hero: model look, base stats, levelStat (what every run
+ * level adds on top of the shared +3 HP / +1% damage / +1 luck), the starting ability, the
  * full ability pool (a run can hold 5), three talent trees and five gear sets
  * (one per map, see data/gear.js).
  */
@@ -45,6 +46,7 @@ export const HEROES = [
     blurb: 'Eighteen months old, runs half of Mulberry Street. Every coin in his pocket is a favour owed: the richer he gets, the harder his crew hits.',
     look: { hat: 'fedora', mouth: 'cigar', prop: 'pistol', chain: true, hatColor: '#2b2b33', band: '#111', suspenders: '#2b2b33', scar: true, watch: '#f2c037', shoes: '#2a2a2e', soles: '#f4f1ea', hair: '#2a1a10' },
     stats: { maxHp: 120 }, start: LENNY_START, resource: LENNY_RESOURCE, signature: LENNY_SIGNATURE, overview: LENNY_OVERVIEW,
+    levelStat: { stat: 'goldGain', per: 0.02, text: '+2% gold' },
     abilities: LENNY_ABILITIES, talents: LENNY_TALENTS, trees: LENNY_TREES, gear: LENNY_GEAR,
   },
   {
@@ -52,6 +54,7 @@ export const HEROES = [
     blurb: 'Biggest baby in the nursery. No guns, ever: just fists, chairs, headlocks and a temper. The madder he gets, the harder he hits.',
     look: { hat: 'beanie', hatColor: '#6b1f1f', band: '#3a0f0f', mouth: 'pacifier', pacifier: '#d8302a', prop: 'none', shirt: '#f4f1ea', gloves: '#d8302a', skin: '#e8b48f', scale: 1.12, belt: '#c8281e', shoes: '#d8302a', freckles: true, tabs: '#d8302a' },
     stats: { maxHp: 165, armor: 0.08, speed: 6.0, regen: 0.8 }, start: TONY_START, resource: TONY_RESOURCE, signature: TONY_SIGNATURE, overview: TONY_OVERVIEW,
+    levelStat: { stat: 'armor', per: 0.003, text: '+0.3% less damage taken' },
     abilities: TONY_ABILITIES, talents: TONY_TALENTS, trees: TONY_TREES, gear: TONY_GEAR,
   },
   {
@@ -59,6 +62,7 @@ export const HEROES = [
     blurb: 'Lost his eyebrows twice before he could walk. Nothing he lights goes off alone: every bang sets off the next one.',
     look: { hat: 'hardhat', hatColor: '#f2c037', band: '#c8a020', mouth: 'none', prop: 'dynamite', vest: '#5a6a3a', goggles: '#9ad8ff', skin: '#f0c09a', bandolier: '#5a3a22', shoes: '#6b4a2a', soles: '#3a2a1a', hair: '#c8601e', freckles: true, tabs: '#f2c037' },
     stats: { maxHp: 110, area: 0.05 }, start: BOOM_START, resource: BOOM_RESOURCE, signature: BOOM_SIGNATURE, overview: BOOM_OVERVIEW,
+    levelStat: { stat: 'area', per: 0.006, text: '+0.6% area' },
     abilities: BOOM_ABILITIES, talents: BOOM_TALENTS, trees: BOOM_TREES, gear: BOOM_GEAR,
   },
   {
@@ -66,6 +70,7 @@ export const HEROES = [
     blurb: 'Nobody has ever seen her leave the crib. The thugs she Marks never see her at all.',
     look: { hat: 'beret', hatColor: '#141418', band: '#141418', mouth: 'none', prop: 'silencer', shirt: '#24242c', mask: '#101014', skin: '#f6d0b4', shoes: '#101014', soles: '#101014', belt: '#2a2a30', pin: '#c8c8d0', buttons: '#3a3a44', hair: '#101014', tabs: '#24242c' },
     stats: { maxHp: 95, speed: 6.9, crit: 0.1, dodge: 0.05 }, start: GHOST_START, resource: GHOST_RESOURCE, signature: GHOST_SIGNATURE, overview: GHOST_OVERVIEW,
+    levelStat: { stat: 'crit', per: 0.003, text: '+0.3% crit chance' },
     abilities: GHOST_ABILITIES, talents: GHOST_TALENTS, trees: GHOST_TREES, gear: GHOST_GEAR,
   },
   {
@@ -73,6 +78,7 @@ export const HEROES = [
     blurb: 'Never flinches, never misses twice. Waits for the moment, finds the weak spot, takes one shot. Then a second, to be sure.',
     look: { hat: 'fedora', hatColor: '#e8e4da', band: '#901818', mouth: 'pacifier', pacifier: '#901818', prop: 'rifle', shirt: '#2a2a32', shades: '#111', tie: '#901818', collar: '#f4f1ea', shoes: '#e8e4da', soles: '#2a2a32', feather: '#901818', watch: '#d8d8d8', hair: '#3a2a1a' },
     stats: { maxHp: 105, critDmg: 0.75 }, start: BABYFACE_START, resource: BABYFACE_RESOURCE, signature: BABYFACE_SIGNATURE, overview: BABYFACE_OVERVIEW,
+    levelStat: { stat: 'critDmg', per: 0.015, text: '+1.5% crit damage' },
     abilities: BABYFACE_ABILITIES, talents: BABYFACE_TALENTS, trees: BABYFACE_TREES, gear: BABYFACE_GEAR,
   },
   {
@@ -80,6 +86,7 @@ export const HEROES = [
     blurb: 'Shock it, freeze it, melt it, shrink it, then watch what happens when they mix. The pudding is load-bearing.',
     look: { hat: 'brain', hatColor: '#f2a6b8', band: '#d98098', mouth: 'pacifier', pacifier: '#5af', prop: 'raygun', vest: '#e8e8f0', glasses: '#222', skin: '#f2c3a0', tie: '#55aaff', shoes: '#e8e8f0', soles: '#55aaff', freckles: true, eyes: '#2a5a9a', tabs: '#ff8fd0' },
     stats: { maxHp: 100, haste: 0.05 }, start: PROF_START, resource: PROF_RESOURCE, signature: PROF_SIGNATURE, overview: PROF_OVERVIEW,
+    levelStat: { stat: 'haste', per: 0.004, text: '+0.4% Recharge Rate' },
     abilities: PROF_ABILITIES, talents: PROF_TALENTS, trees: PROF_TREES, gear: PROF_GEAR,
   },
 ];

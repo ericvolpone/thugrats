@@ -151,7 +151,7 @@ export class Hud {
     const d = it.def;
     const maxed = r.maxed.has(d.id);
     return `<div class="th">${d.icon} ${d.name} <small>${d.slot === 'stash' ? `×${it.level}` : `Lv ${it.level}`}</small></div><div class="tk" style="color:${tierColor(it.tier)}">${d.slot === 'stash' ? 'Contraband' : `${TIERS[it.tier].name} ${SLOT_NAMES[d.slot]}`}${d.needsLabel ? ` · FOR ${String(d.needsLabel).toUpperCase()}` : ''}</div>
-      <div class="td">${d.desc(it.power)}</div>${d.slot === 'stash' ? `<div class="tn">Stacks linearly: another copy from the Black Market adds the same again (×${it.level + 1}).</div>` : ''}<div class="ts"><span>Now <b>${d.short(it.power, r, it)}</b></span></div>
+      <div class="td">${d.desc(it.power, r, it)}</div>${d.slot === 'stash' ? `<div class="tn">Stacks linearly: another copy from the Black Market adds the same again (×${it.level + 1}).</div>` : ''}<div class="ts"><span>Now <b>${d.short(it.power, r, it)}</b></span></div>
       ${d.cap ? `<div class="tn">${maxed ? '<em>MAXED</em> ' : ''}Caps at ${d.cap}. Once it does, it stops being offered (no banish used).</div>` : ''}
       ${d.needsLabel && !d.contra ? `<div class="tn">Only affects abilities tagged ${String(d.needsLabel).toUpperCase()}.</div>` : ''}
       <div class="tn"><b style="color:#fff3b0">Affects:</b> ${this.affectsText(d)}</div>`;
@@ -434,15 +434,51 @@ export class Hud {
       g.fillRect(0, 0, W, W);
       g.globalAlpha = 0.45;
       for (const f of r.world.mm) {
+        if (f.level != null) continue; // levels go on top, below
         g.fillStyle = f.color;
         if (f.r != null) { g.beginPath(); g.arc(X(f.x), Z(f.z), f.r * k, 0, Math.PI * 2); g.fill(); }
         else g.fillRect(X(f.x0), Z(f.z0), (f.x1 - f.x0) * k, (f.z1 - f.z0) * k);
       }
       g.globalAlpha = 1;
       for (const b of r.world.rects) {
-        if (b.kind === 'water') continue;
+        if (b.kind === 'water' || b.kind === 'deck' || b.kind === 'ramp' || b.kind === 'roof') continue;
         g.fillStyle = b.kind === 'prop' ? 'rgba(150,140,150,0.6)' : 'rgba(120,100,110,0.9)';
         g.fillRect(X(b.x0), Z(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
+      }
+      // levels (decks, roofs, ramps): lower first, higher ones lighter, with a dark edge so
+      // stacked floors read; ramps fade dark → light uphill with a chevron pointing up
+      const lv = r.world.mm.filter((f) => f.level != null).sort((a, b) => a.level - b.level);
+      for (const f of lv) {
+        const x0 = X(f.x0), z0 = Z(f.z0), w = (f.x1 - f.x0) * k, d = (f.z1 - f.z0) * k;
+        const lift = Math.min(1, f.level / 9);
+        if (f.ramp) {
+          const up = f.ramp.dir > 0;
+          const grad = f.ramp.axis === 'x' ? g.createLinearGradient(up ? x0 : x0 + w, 0, up ? x0 + w : x0, 0) : g.createLinearGradient(0, up ? z0 : z0 + d, 0, up ? z0 + d : z0);
+          grad.addColorStop(0, 'rgba(90,90,96,0.9)');
+          grad.addColorStop(1, `rgba(${200 + 40 * lift},${196 + 40 * lift},${180 + 40 * lift},0.95)`);
+          g.fillStyle = grad;
+          g.fillRect(x0, z0, w, d);
+          // chevron pointing uphill
+          const cx = x0 + w / 2, cz = z0 + d / 2, s = Math.min(w, d) * 0.35;
+          const [ux, uz] = f.ramp.axis === 'x' ? [up ? 1 : -1, 0] : [0, up ? 1 : -1];
+          g.strokeStyle = 'rgba(30,30,36,0.9)';
+          g.lineWidth = 1.5;
+          g.beginPath();
+          g.moveTo(cx - ux * s - uz * s, cz - uz * s - ux * s);
+          g.lineTo(cx + ux * s, cz + uz * s);
+          g.lineTo(cx - ux * s + uz * s, cz - uz * s + ux * s);
+          g.stroke();
+          continue;
+        }
+        g.fillStyle = f.color;
+        g.globalAlpha = 0.55 + 0.45 * lift;
+        g.fillRect(x0, z0, w, d);
+        g.globalAlpha = 1;
+        g.fillStyle = `rgba(255,255,255,${0.12 + 0.25 * lift})`;
+        g.fillRect(x0, z0, w, Math.min(d, 2));
+        g.strokeStyle = 'rgba(20,20,26,0.85)';
+        g.lineWidth = 1.2;
+        g.strokeRect(x0 + 0.5, z0 + 0.5, w - 1, d - 1);
       }
       for (const [x, z] of r.map.bossSpawns) {
         g.strokeStyle = 'rgba(255,90,90,0.5)';
@@ -466,10 +502,12 @@ export class Hud {
       ctx.fill();
       return [px, pz];
     };
-    ctx.fillStyle = 'rgba(255,80,80,0.75)';
+    // thugs on your level are bright, ones above or below you are dimmer
+    const py = r.player.ground;
     for (const m of r.mobs.list) {
       if (m.dead || m.tier > 0) continue;
       const [px, pz] = P(m.x, m.z);
+      ctx.fillStyle = Math.abs(m.y - py) > 1.5 ? 'rgba(255,150,150,0.4)' : 'rgba(255,80,80,0.75)';
       ctx.fillRect(px - 1, pz - 1, 2.5, 2.5);
     }
     for (const m of r.mobs.list) {
@@ -580,13 +618,13 @@ export class Hud {
         const cur = card.owned?.power ?? 0;
         const next = cur + card.gain;
         const stack = d.slot === 'stash' && card.owned ? `×${card.owned.level + 1}` : null;
-        html = `${d.needsLabel ? `<span class="kind">FOR ${String(d.needsLabel).toUpperCase()}</span>` : ''}<span class="tag">${stack ?? (card.owned ? `LV ${card.owned.level + 1}` : 'NEW')}</span><div class="tier">${d.slot === 'stash' ? 'Contraband' : `${TIERS[tier].name} ${SLOT_NAMES[d.slot]}`}</div><div class="ic">${d.icon}</div><div class="nm">${d.name}</div>
-          <div class="eff">${d.desc(next)}</div>${card.owned ? `<div class="lvl">was: ${d.desc(cur)}</div>` : ''}<div class="aff">Affects: ${this.affectsText(d)}</div>`;
+        html = `${d.needsLabel ? `<span class="kind">FOR ${String(d.needsLabel).toUpperCase()}</span>` : ''}${d.jackpot ? '' : `<span class="tag">${stack ?? (card.owned ? `LV ${card.owned.level + 1}` : 'NEW')}</span>`}<div class="tier">${d.slot === 'stash' ? 'Contraband' : `${TIERS[tier].name} ${SLOT_NAMES[d.slot]}`}</div><div class="ic">${d.icon}</div><div class="nm">${d.name}</div>
+          <div class="eff">${d.desc(next, r)}</div>${card.owned ? `<div class="lvl">was: ${d.desc(cur)}</div>` : ''}<div class="aff">Affects: ${this.affectsText(d)}</div>`;
       } else {
         html = `<div class="ic">💰</div><div class="nm">Pocket Money</div><div class="eff">+${card.amount} gold</div>`;
       }
       b.style.setProperty('--tc', col);
-      if (card.maxes) { b.classList.add('maxout'); html = `<span class="maxed">MAXED OUT</span>${html}`; }
+      if (card.maxes) { b.classList.add('maxout'); html = `<span class="maxed">${card.def?.jackpot ? 'JACKPOT · MAXED' : 'MAXED OUT'}</span>${html}`; }
       const banishable = c.banishing && banishKind(card);
       if (c.banishing) { b.classList.add(banishable ? 'banish' : 'nobanish'); b.disabled = !banishable; }
       b.innerHTML = `<span class="kb">${i + 1}</span>${html}${banishable ? '<span class="ban">🚫 BANISH</span>' : ''}`;

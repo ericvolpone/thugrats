@@ -33,12 +33,12 @@ export const BABYFACE_TREES = [
 export const BABYFACE_TALENTS = [
   // ── Marksman ──
   { id: 'h_scope', tree: 'marksman', row: 0, col: 0, max: 5, name: 'Good Scope', icon: '🔭',
-    desc: (r) => `Sniper Rifle +${5 * r}% damage.`, apply: (c, r) => c.abil('rifle', 'damage', 'pct', 5 * r) },
+    desc: (r) => `Gun abilities +${4 * r}% damage.`, apply: (c, r) => c.abil('#gun', 'damage', 'pct', 4 * r) },
   { id: 'h_bolt', tree: 'marksman', row: 0, col: 2, max: 3, name: 'Smooth Bolt', icon: '⚙️',
     desc: (r) => `Sniper Rifle fires ${6 * r}% faster.`, apply: (c, r) => c.abil('rifle', 'cooldown', 'pct', 6 * r) },
-  { id: 'h_head', tree: 'marksman', row: 1, col: 0, max: 3, name: 'Headshots', icon: '🎯',
+  { id: 'h_head', tree: 'marksman', row: 1, col: 0, max: 5, name: 'Headshots', icon: '🎯',
     desc: (r) => `+${4 * r}% crit chance.`, apply: (c, r) => c.stat('crit', 0.04 * r) },
-  { id: 'h_critdmg', tree: 'marksman', row: 1, col: 2, max: 3, name: 'Hollow Tips', icon: '🩸',
+  { id: 'h_critdmg', tree: 'marksman', row: 1, col: 2, max: 5, name: 'Hollow Tips', icon: '🩸',
     desc: (r) => `+${15 * r}% crit damage. Crits heal you for ${r}% of their damage.`, apply: (c, r) => { c.stat('critDmg', 0.15 * r); c.stat('critLeech', 0.01 * r); } },
   { id: 'h_pierce', tree: 'marksman', row: 2, col: 0, max: 2, name: 'Armor-Piercing', icon: '➡️',
     desc: (r) => `Sniper Rifle pierces +${2 * r}.`, apply: (c, r) => c.abil('rifle', 'pierce', 'add', 2 * r) },
@@ -79,9 +79,9 @@ export const BABYFACE_TALENTS = [
   // ── Cleaner ──
   { id: 'h_shells', tree: 'cleaner', row: 0, col: 0, max: 5, name: 'Buckshot', icon: '💥',
     desc: (r) => `Sawed-Off and Uzi deal +${5 * r}% damage.`, apply: (c, r) => { c.abil('sawed_off', 'damage', 'pct', 5 * r); c.abil('uzi', 'damage', 'pct', 5 * r); } },
-  { id: 'h_armor', tree: 'cleaner', row: 0, col: 2, max: 3, name: 'Kevlar Onesie', icon: '🦺',
+  { id: 'h_armor', tree: 'cleaner', row: 0, col: 2, max: 5, name: 'Kevlar Onesie', icon: '🦺',
     desc: (r) => `Take ${4 * r}% less damage.`, apply: (c, r) => c.stat('armor', 0.04 * r) },
-  { id: 'h_hp', tree: 'cleaner', row: 1, col: 0, max: 3, name: 'Tough Guy', icon: '❤️',
+  { id: 'h_hp', tree: 'cleaner', row: 1, col: 0, max: 5, name: 'Tough Guy', icon: '❤️',
     desc: (r) => `+${12 * r} max HP.`, apply: (c, r) => c.stat('maxHp', 12 * r) },
   { id: 'h_mines', tree: 'cleaner', row: 1, col: 2, max: 2, name: 'Steady Nerves', icon: '🧊',
     desc: (r) => `Getting hurt knocks off ${25 * r}% less Focus.`, apply: (c, r) => c.flagAdd('steadyNerves', 0.25 * r) },

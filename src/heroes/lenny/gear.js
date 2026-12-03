@@ -63,4 +63,15 @@ export const LENNY_GEAR = [
       5: { desc: () => 'Two carnival cousins follow you all run (permanent bodyguards; Hired Goon upgrades make them stronger).', apply: (c) => c.flagAdd('permGoons', 2) },
     },
   },
+  {
+    id: 'penthouse', map: 'the_heights', name: 'Penthouse Suite', icon: '🏙️', focus: 'tommy', focusName: 'Chicago Typewriter',
+    pieces: ['Penthouse Fedora', 'Doorman Mittens', 'Skyline Silk Bib', 'Elevator-Music Diaper', 'Rooftop Loafers'],
+    bonus: {
+      2: { desc: (k) => `Chicago Typewriter +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('tommy', 'damage', 'pct', 25 * k) },
+      3: { desc: () => 'Chicago Typewriter +15% Recharge Rate and +15% area.',
+        apply: (c) => { c.abil('tommy', 'cooldown', 'pct', 15); c.abil('tommy', 'area', 'pct', 15); } },
+      5: { desc: (k) => `Penthouse View: everything you do deals +${r(30 * k)}% damage to thugs on a level below you (1.5m+ down).`,
+        apply: (c, k) => c.amp((run, m) => (run.player.y - (m.y ?? 0) > 1.5 ? 0.3 * k : 0)) },
+    },
+  },
 ];

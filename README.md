@@ -12,7 +12,7 @@ hero is a baby with a criminal trope and one signature mechanic:
 | **Babyface Moretti** | The Professional | **Focus** (not getting hit, +crit) → **Deadeye**: 4 s of rapid guaranteed crits |
 | **Professor Pudding** | The Mad Scientist | **Eureka** (status reactions) → **EUREKA!**: +50% Recharge, every reaction MEGA |
 
-Each has 11–13 abilities, three 8-row talent trees and five 5-piece gear sets (one per
+Each has 11–13 abilities, three 8-row talent trees and six 5-piece gear sets (one per
 map). The meter shows under your HP with what it's giving you right now; when it's full
 it pulses **READY** and the signature move fires on its own (**Auto**, default) or when
 you press **Ⓨ / F / ★** (**Manual**, set in the pause menu). The hideout's **Kit** tab
@@ -44,8 +44,19 @@ Abilities fire on their own; you move, turn the camera and jump.
 Jumping clears ground telegraphs and enemy shots if timed right, and lands you on
 cars, dumpsters, crates, benches and slot machines, but it's not a safe spot: thugs hop
 up after you (anything up to 1.8 m; small critters a bit less). Buildings and shipping
-containers are too tall for anyone. Buildings and walls between the camera and your
-hero are cut away with a dithered see-through hole, so they never hide the fight.
+containers are too tall to hop. On maps with levels (The Heights) you walk up ramps
+and stairs onto decks and rooftops, walk under decks, and step off any ledge: there
+is no fall damage.
+
+**Camera see-through.** Two dithered cutouts keep the fight visible
+(`src/game/seeThrough.js`):
+- **Hero cylinder:** anything between the camera and your hero, low props included.
+- **Area cutaway:** tall stuff (more than ~2 m above the floor you stand on) that
+  hides the floor within ~7.5 m of you. That covers walls, roofs and the deck over
+  your head. It clears on the camera's side and a little behind you. Decks clear in
+  a full disc, so under the El you see the street all round.
+
+Low cover next to you stays solid.
 
 ## The loop
 
@@ -72,7 +83,9 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
   - Inferno: thugs 20% faster, healing −60%, 3× elites, bosses 35% sooner, the Feds at
     10:00, and elites plus 1 in 12 thugs drop grenades.
 - **A run:** start with one ability. Mobs pour in from every side and walk at you.
-  Kills drop XP gems and gold. Each level gives +3 max HP, +1% damage, +1 luck and
+  Kills drop XP gems and gold. Each level gives +3 max HP, +1% damage, +1 luck, the
+  hero's own level stat (Lenny +2% gold, Tony +0.3% less damage taken, Boom +0.6% area,
+  Ghost +0.3% crit chance, Babyface +1.5% crit damage, Prof +0.4% Recharge Rate) and
   three cards, each about a **different** ability: a new one (up to 5) or an upgrade
   to one you own. Cards ignore input for 1 s after they pop up, so a stray click or
   jump mid-fight can't take one.
@@ -131,6 +144,12 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
     - Loan Shark pays gold on 60% of its procs (it was the default pick in every run).
     - Made Man triggers at most once a second (0.25s off every cooldown per proc).
     - Street Cred: +1% damage per kill stack (30 stacks), above a Brass Knuckle roll.
+  - **Jackpots** (🌟): Legendary only and already maxed, never in the normal pool. A
+    Legendary item roll has a 15% chance to become one you don't hold, so luck digs
+    them up. Weak early, run-breaking late: **Made for Life** (reputation: +1 luck and
+    +1% damage, crit chance, crit damage and Recharge Rate per run level), **Rat King**
+    (reputation: every kill gives +0.04% damage for the rest of the run, no cap) and
+    **Double Down** (ring: every ability upgrade you pick is applied twice).
   - **Crime Titles** (one slot, so it's the build-defining pick): Kingpin, Hitman,
     Bagman (its damage cap grows with the item), Getaway Driver, Arsonist, plus one for
     each kind of ability: Drum Magazine (guns), Det Cord (explosives), Lead Pipe (melee),
@@ -191,6 +210,9 @@ hero are cut away with a dithered see-through hole, so they never hide the fight
   hits fire a free Typewriter burst, Racket pulses call a Drive-By...), so they only
   work in runs where you take both. Procs use the partner's own stats, so leveling the
   pair pays off twice, and their damage shows under the partner in the meter.
+  Every tree has at least 15 broad ranks (generic stats, or a whole kind of ability)
+  below the pairing rows, so you can reach them without taking talents for abilities
+  your build doesn't use.
 - **Gear (per hero):** five slots (Hat, Mittens, Bib, Diaper, Booties). Every hero has
   one 5-piece **set per map**, built around one of their playstyles. A map's Crime
   Titans drop that map's pieces for the hero you're playing: on Normal titan 1 has a 25%
@@ -223,10 +245,53 @@ Elites have a crimson ring (crimson diamonds on the minimap); chests are gold bo
   night market, a temple garden with a pagoda and koi pond, tight shophouse alleys.
 - **Coney Island** (after The Docks): roller coaster, Ferris wheel, carousel, bumper
   cars, the boardwalk with game booths, the beach and a pier.
+- **The Heights** (after Coney Island): the levels map.
+  - **The El:** an elevated train deck over the main street, with stairs on both sides.
+  - **Half-built tower:** plywood and steel floors at 3.6 m and 7.2 m, linked by ramps.
+  - **Rooftops:** they climb by fire escape and plank ramps to an 8 m roof with a water tower.
+  - **Loading docks:** dock platforms you can hop onto, and a warehouse roof with stairs.
+  - **Footbridge:** crosses a side street.
 
-Mobs walk straight at you, hop low obstacles, and when a wall is in the way (or they
-stop making progress) they follow a flow field around buildings and fences
-(`src/game/flow.js`: a BFS over 2 m cells from your position).
+  Roster: pigeons (fly), hard hats, window washers (climb), transit cops, riveters
+  (ranged), alley cats (climb), ironworkers. Boss: Inspector Plumb. Titans: Wrecking
+  Ball Wanda (level 15), Union Boss Murphy (bribe 375), The Developer (final).
+
+**Levels** (`world.js` `deck` / `ramp` / `roof` / `block`):
+- Colliders are solid from `y0` (0 for most) up to `h`.
+- **Decks** have `y0 > 0`, so you can walk under them.
+- **Ramps** slope along one axis, so `surf()` gives the height at a point.
+- **Blocks and roofs** are solid platforms with a walkable top.
+- `groundAt` returns the floor you stand on (stepping up to 0.45 m). `collide`
+  ignores what you can step onto and decks you fit under. `ceilAt` stops jumps
+  under a deck.
+- Level pieces snap to the flow field's 2 m grid (even coordinates).
+
+On the minimap, levels are drawn on top of the ground. Higher floors are lighter
+with a dark edge. Ramps fade from dark (bottom) to light (top), with a chevron
+pointing uphill. Thugs on a different level from you are dimmer dots.
+
+**How mobs get to you** (`mobs.js`, `flow.js`):
+- **Pathing:** they walk straight at you and hop low obstacles. When a wall is in
+  the way, you're on another level, or they stop making progress, they follow a 3D
+  flow field. Every 2 m cell has up to 3 floors (street, prop top, ramp, deck,
+  roof), each with its headroom. Edges are worked out once from the static world:
+  - **walk:** step onto the highest floor within 0.45 m, or 1.25 m along a ramp's slope.
+  - **drop:** walk off any ledge.
+  - **hop:** up to 1.8 m.
+
+  A BFS from your floor gives every floor its distance, so thugs path up ramps and
+  stairs to your deck, and drop off ledges to reach you below.
+- **Charged high jump:** a thug stuck below your ledge (no route, or the way round
+  is much longer than a jump) crouches for 0.85 s. A red circle marks where it will
+  land, then it leaps up to 7.5 m onto your floor; landing in the circle hurts. At
+  most 8 jumps are live at once. Bosses and titans do it too, with a bigger slam.
+- **Climb** (`climb: true`: window washers, alley cats): scale the wall in front of
+  them straight up, then step onto the top.
+- **Fly** (`fly`: pigeons, seagulls): rise and dive to your level over everything.
+
+Ranged thugs and boss barrages aim up or down at you. Boss telegraphs sit on the
+floor at your level, so a deck is no safe spot. Loot lands on the floor the thug
+died on.
 
 ## Lenny's kit (other heroes: `src/heroes/<id>/`)
 
@@ -253,7 +318,11 @@ Godfather*, *Family Reunion*).
 **Gear sets:** The Don's Finest (Little Italy, Snub-Nose: golden bullets), Dockworkers'
 Union (The Docks, Protection Racket), High Roller (Casino Row, Make It Rain scales with
 gold), Tong Enforcer (Chinatown, Make an Example fires a ring of bullets), Carnival Crew
-(Coney Island, two permanent goons).
+(Coney Island, two permanent goons), Penthouse Suite (The Heights, Chicago Typewriter:
+bonus damage to thugs on a level below you). Every hero's The Heights set has a
+5-piece bonus against thugs below you: Ironworker (Tony), Demolition Crew (Boom-Boom),
+Rooftop Runner (Lucy), Overwatch (Babyface) and Rooftop Observatory (Professor
+Pudding).
 
 ## Code map
 
@@ -267,16 +336,17 @@ src/
                        account (Rep) upgrades
   heroes/              hero registry, common.js (upgrade builders + cone/line/chain/nova helpers),
                        <hero>/{abilities,talents,gear}.js for lenny, tony, boom, ghost, babyface, prof
-                       (gear.js = the hero's 5 map sets)
+                       (gear.js = the hero's map sets, one per map)
   game/
     run.js             one run: director, titans, XP/gold, damage pipeline, rewards
     stats.js           loadout (talents + gear, pairing links/amps), per-frame stats, AbilityInst
-    mobs.js            instanced mobs, spatial grid, AI (hopping), targeting priorities
-    flow.js            flow-field pathing around tall obstacles
-    seeThrough.js      dithered cutout for buildings between the camera and the hero
+    mobs.js            instanced mobs, spatial grid, AI (hop, high jump, climb, fly), targeting
+    flow.js            3D flow field: floors per cell, walk/drop/hop edges, BFS from the hero
+    seeThrough.js      dithered cutouts: hero cylinder + area cutaway (decks clear overhead)
     bossBrain.js       boss/titan mechanics → telegraphs.js (ground warnings)
     combat.js          bullets, lobs, zones, traps, cars, orbits, marks, goons
-    world.js           arena drawing + collision helpers; layouts.js = one layout per map
+    world.js           arena drawing, levels (deck/ramp/roof/block), collision + floor queries
+                       (indexed in an 8 m grid); layouts.js = one layout per map
     evac.js            the evac chopper after the final Crime Titan
     runlog.js          playtest recorder (scripts/runs-report.mjs summarises the logs)
     pickups.js, fx.js, player.js, pet.js, upgrades.js (card offers, banish)

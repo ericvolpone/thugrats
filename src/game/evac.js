@@ -83,7 +83,7 @@ export class Evac {
       const lim = w.half - 8;
       const x = Math.max(-lim, Math.min(lim, p.x + Math.sin(a) * r));
       const z = Math.max(-lim, Math.min(lim, p.z + Math.cos(a) * r));
-      if (w.freeAt(x, z, PAD_R + 1.5) && w.clear(x, z, PAD_R + 1)) pos = [x, z];
+      if (w.freeAt(x, z, PAD_R + 1.5) && w.clear(x, z, PAD_R + 1) && w.openSky(x, z, PAD_R + 2)) pos = [x, z]; // not under a deck
     }
     pos ??= w.freeSpot(p.x + 20, p.z, PAD_R);
     [this.x, this.z] = pos;

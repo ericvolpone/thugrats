@@ -21,6 +21,8 @@
 import { CONTRA_BY_ID } from './contraband.js';
 
 export const SLOTS = { ring: 2, title: 1, rep: 2, stash: 2 };
+/** Chance that a Legendary item roll becomes a Jackpot you don't hold yet. */
+export const JACKPOT_CHANCE = 0.15;
 /**
  * Item caps count only the item's OWN power: luck, crit or dodge from levels,
  * talents and gear stacks on top instead of eating into the item's room.
@@ -119,6 +121,19 @@ export const ITEMS = [
     desc: (v) => `Heal for ${pct(v)} of all damage you deal (max 6% of max HP per second). Healing you can't use becomes a shield (up to 25% of max HP)`,
     stats: (v, s) => { s.lifesteal += v / 100; s.overshield = 1; },
     room: roomOf('blood_money') },
+
+  // ── Jackpots: Legendary only, already maxed, never in the normal pool. A Legendary
+  // item roll has a JACKPOT_CHANCE to turn into one you don't hold (so luck finds them).
+  // Weak early, run-breaking late: they scale with your run, not with upgrades. ──
+  { id: 'made_for_life', slot: 'rep', jackpot: true, name: 'Made for Life', icon: '🌟', v: 1,
+    desc: (v, run) => `For every run level: +1 luck, +1% damage, +1% crit chance, +1% crit damage, +1% Recharge Rate${run ? ` (now +${run.level} each)` : ''}`,
+    stats: (v, s, run) => { const L = run.level; s.luck += L; s.dmg += L / 100; s.crit += L / 100; s.critDmg += L / 100; s.haste += L / 100; } },
+  { id: 'rat_king', slot: 'rep', jackpot: true, name: 'Rat King', icon: '🐀', v: 1,
+    desc: (v, run, it) => `Every kill from now on gives +0.04% damage for the rest of the run, no cap${it ? ` (now +${Math.round((it.kills ?? 0) * 0.04)}%)` : ''}`,
+    stats: (v, s, run, it) => { s.dmg += (it.kills ?? 0) * 0.0004; },
+    onKill: (run, it) => { it.kills = (it.kills ?? 0) + 1; } },
+  { id: 'double_down', slot: 'ring', jackpot: true, name: 'Double Down', icon: '🎰', v: 1,
+    desc: () => 'Every ability upgrade you pick is applied twice (the second roll at the same rarity)' },
 
   // ── Crime Titles for one kind of ability (only offered when your kit can use them) ──
   { id: 'drum_mag', slot: 'title', name: 'Drum Magazine', icon: '🥁', v: 11, needs: 'gun',
@@ -237,6 +252,9 @@ const AFFECTS = {
   hollow_tips: tag('projectile'), toe_tag: (a) => a.def.base.execute != null,
 };
 SHORT.rat_poison = (v) => `+${n(v)}% POISON`;
+SHORT.made_for_life = (v, run) => `+${run?.level ?? 0} LCK / % DMG, CRIT, CRIT DMG, RECHARGE`;
+SHORT.rat_king = (v, run, it) => `+${n((it?.kills ?? 0) * 0.04)}% DMG (${it?.kills ?? 0} KILLS)`;
+SHORT.double_down = () => 'UPGRADES ×2';
 SHORT.pitching_arm = (v) => `+${n(v)}% THROWN`;
 SHORT.kevlar = (v) => `+${n(v)}% DEFENSE`;
 for (const it of ITEMS) {

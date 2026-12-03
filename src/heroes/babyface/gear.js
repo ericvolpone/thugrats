@@ -71,4 +71,15 @@ export const BABYFACE_GEAR = [
         apply: (c, k) => { c.abil('ricochet', 'bounce', 'add', Math.floor(1 + k)); c.flag('trickCrit', true); } },
     },
   },
+  {
+    id: 'overwatch', map: 'the_heights', name: 'Overwatch', icon: '🔭', focus: 'rifle', focusName: 'Sniper Rifle',
+    pieces: ['Spotter Beanie', 'Bipod Mittens', 'Ghillie Bib', 'Rooftop Diaper', 'Fire-Escape Booties'],
+    bonus: {
+      2: { desc: (k) => `Sniper Rifle +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('rifle', 'damage', 'pct', 25 * k) },
+      3: { desc: () => 'Sniper Rifle +15% Recharge Rate and +2% crit chance.',
+        apply: (c) => { c.abil('rifle', 'cooldown', 'pct', 15); c.stat('crit', 0.02); } },
+      5: { desc: (k) => `High Ground: you deal +${r(40 * k)}% damage to thugs on a level below you.`,
+        apply: (c, k) => c.amp((run, m) => (run.player.y - (m.y ?? 0) > 1.5 ? 0.4 * k : 0)) },
+    },
+  },
 ];

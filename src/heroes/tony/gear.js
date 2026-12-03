@@ -106,4 +106,14 @@ export const TONY_GEAR = [
         apply: (c, k) => c.flag('tonyQuakeTrail', 0.25 * k) },
     },
   },
+  {
+    id: 'ironworker', map: 'the_heights', name: 'Ironworker', icon: '🏗️', focus: 'ground_pound', focusName: 'Ground Pound',
+    pieces: ['Hard-Hat Bonnet', 'Rivet Mittens', 'Safety-Vest Bib', 'Girder Diaper', 'Steel-Toe Booties'],
+    bonus: {
+      2: { desc: (k) => `Ground Pound +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('ground_pound', 'damage', 'pct', 25 * k) },
+      3: { desc: () => 'Ground Pound shakes a 25% bigger area.', apply: (c) => c.abil('ground_pound', 'area', 'pct', 25) },
+      5: { desc: (k) => `Top Rope: melee hits deal +${r(40 * k)}% damage while you're in the air or to thugs on a level below you.`,
+        apply: (c, k) => c.amp((run, m, a) => (a?.def?.tags?.includes('melee') && (!run.player.grounded || run.player.y - (m.y ?? 0) > 1.5) ? 0.4 * k : 0)) },
+    },
+  },
 ];

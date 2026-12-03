@@ -153,19 +153,22 @@ export class Pickups {
       g.v += value;
       return;
     }
-    this.gems.push({ x: x + rand(-0.3, 0.3), z: z + rand(-0.3, 0.3), v: value, pull: false, sp: 0, t: rand(0, 6) });
+    const gx = x + rand(-0.3, 0.3), gz = z + rand(-0.3, 0.3);
+    this.gems.push({ x: gx, z: gz, y: this.floorY(gx, gz), v: value, pull: false, sp: 0, t: rand(0, 6) });
   }
 
   coin(x, z, value) {
     if (this.coins.length >= MAX_C) { this.coins[0].v += value; return; }
-    this.coins.push({ x: x + rand(-0.4, 0.4), z: z + rand(-0.4, 0.4), v: value, pull: false, sp: 0, t: rand(0, 6) });
+    const cx = x + rand(-0.4, 0.4), cz = z + rand(-0.4, 0.4);
+    this.coins.push({ x: cx, z: cz, y: this.floorY(cx, cz), v: value, pull: false, sp: 0, t: rand(0, 6) });
   }
 
   special(kind, x, z) {
     const mesh = new THREE.Mesh(kind === 'heal' ? this.bottleGeo : this.magnetGeo, MATS.flat);
-    mesh.position.set(x, 0.3, z);
+    const y = this.floorY(x, z);
+    mesh.position.set(x, y + 0.3, z);
     this.scene.add(mesh);
-    this.specials.push({ kind, x, z, mesh, pull: false, sp: 0, t: 0 });
+    this.specials.push({ kind, x, z, y, mesh, pull: false, sp: 0, t: 0 });
   }
 
   chest(x, z) {
@@ -183,6 +186,11 @@ export class Pickups {
     const c = { x, z, mesh, label, glow, t: 0, near: false };
     this.chests.push(c);
     return c;
+  }
+
+  /** Floor height loot dropped at (x, z) rests on: the level the thug died on (Run.kill sets dropY). */
+  floorY(x, z) {
+    return this.run.world.levelAt(x, z, (this.dropY ?? 0) + 0.3);
   }
 
   /** Pull every gem/coin on the map to the player. */
@@ -204,6 +212,7 @@ export class Pickups {
         const k = Math.min(1, (o.sp * dt) / Math.max(0.01, d));
         o.x += dx * k;
         o.z += dz * k;
+        o.y += (p.y - o.y) * k;
       }
       return d < 0.7;
     };
@@ -222,7 +231,7 @@ export class Pickups {
       const s = g.v >= 80 ? 1.9 : g.v >= 20 ? 1.5 : g.v >= 5 ? 1.2 : 1;
       _e.set(0, g.t * 2, 0);
       _q.setFromEuler(_e);
-      _m.compose(_v.set(g.x, 0.45 + Math.sin(g.t * 3) * 0.1, g.z), _q, _s.set(s, s * 1.3, s));
+      _m.compose(_v.set(g.x, g.y + 0.45 + Math.sin(g.t * 3) * 0.1, g.z), _q, _s.set(s, s * 1.3, s));
       this.gMesh.setMatrixAt(n, _m);
       let col = GEM_COLORS[0][1];
       for (const [v, c] of GEM_COLORS) if (g.v >= v) col = c;
@@ -247,7 +256,7 @@ export class Pickups {
       _e.set(0, c.t * 4, 0);
       _q.setFromEuler(_e);
       const s = c.v >= 10 ? 1.6 : 1;
-      _m.compose(_v.set(c.x, 0.4 + Math.sin(c.t * 3) * 0.08, c.z), _q, _s.set(s, s, s));
+      _m.compose(_v.set(c.x, c.y + 0.4 + Math.sin(c.t * 3) * 0.08, c.z), _q, _s.set(s, s, s));
       this.cMesh.setMatrixAt(n++, _m);
     }
     this.cMesh.count = n;
@@ -264,7 +273,7 @@ export class Pickups {
         sfx('levelup', 0.2);
         continue;
       }
-      s.mesh.position.set(s.x, 0.3 + Math.sin(s.t * 3) * 0.12, s.z);
+      s.mesh.position.set(s.x, s.y + 0.3 + Math.sin(s.t * 3) * 0.12, s.z);
       s.mesh.rotation.y = s.t * 1.5;
     }
 

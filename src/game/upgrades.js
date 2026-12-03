@@ -1,5 +1,5 @@
 import { rollTier, scaledGain, CONTRA_TIER } from '../data/tiers.js';
-import { ITEMS, SLOTS } from '../data/items.js';
+import { ITEMS, SLOTS, JACKPOT_CHANCE } from '../data/items.js';
 import { shuffle, pick } from '../util.js';
 
 export const MAX_ABILITIES = 5;
@@ -99,6 +99,7 @@ export function itemOffers(run, n = 3, minTier = 0) {
   const pool = [];
   const reach = reachableAbilities(run);
   for (const def of ITEMS) {
+    if (def.jackpot) continue; // only ever from a Legendary roll (below)
     if (run.banished.has(def.id) || run.maxed.has(def.id)) continue;
     if (def.fits && !reach.some(def.fits)) continue;
     const ownedInst = run.findItem(def.id);
@@ -114,6 +115,12 @@ export function itemOffers(run, n = 3, minTier = 0) {
     const gain = itemGain(c.def, c.owned, tier, run);
     return { type: 'item', def: c.def, owned: c.owned, tier, gain, maxes: itemWouldMax(run, c.def, c.owned, gain) };
   });
+  // Jackpots: a Legendary roll may turn into one (Legendary, already maxed)
+  for (let i = 0; i < cards.length; i++) {
+    if (cards[i].tier !== 4 || Math.random() >= JACKPOT_CHANCE) continue;
+    const jp = ITEMS.filter((d) => d.jackpot && !run.findItem(d.id) && !run.banished.has(d.id) && run.items[d.slot].length < SLOTS[d.slot] && !cards.some((c) => c.def === d));
+    if (jp.length) cards[i] = { type: 'item', def: pick(jp), owned: null, tier: 4, gain: 1, maxes: true, jackpot: true };
+  }
   while (cards.length < n) cards.push({ type: 'gold', amount: 40 + run.level * 4, tier: 0 });
   return cards;
 }

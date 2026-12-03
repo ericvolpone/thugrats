@@ -1,3 +1,6 @@
+import * as THREE from 'three';
+import { paint, C } from '../util.js';
+
 /**
  * Hand-shaped arenas, one per map (keyed by map.layout). Each gets a World `w`
  * with drawing + collision helpers (see world.js) and a seeded rng.
@@ -187,6 +190,76 @@ export const LAYOUTS = {
     w.casino(0, -68, 12, 8, 10, '#e8c050', '#ff4fd8');
     w.perimeter(12, { skipSouth: true, palette: ['#e0e0d0', '#c84a3a', '#3a7aa8', '#e8c050'] });
     w.scatter(['trashcan', 'bench', 'booth', 'lamp', 'planter'], 40, { maxZ: 12 });
+  },
+
+  // ── The Heights: an elevated train over the main street, a half-built tower,
+  //    rooftops linked by ramps, loading docks and a footbridge. Everything here is
+  //    a level you can stand on (world.js deck / ramp / roof / block). ──
+  the_heights(w, rnd) {
+    const H = w.half;
+    const steel = { color: '#5a5f6a', color2: '#50555e', post: '#3a3e46', mm: '#9aa0aa' };
+    // the El: a long deck over the main street, stairs up on both sides
+    w.road(-H - 30, -4, H + 30, 4, 'x');
+    w.deck(-74, -4.5, 74, 4.5, 5.2, { ...steel, thick: 0.6, postEvery: 9, rails: ['n', 's'] });
+    for (const z of [-1.6, 1.6]) w.dparts.push(paint(new THREE.BoxGeometry(148, 0.12, 0.14).translate(0, 5.26, z), C('#9a9aa2')));
+    for (let x = -72; x <= 72; x += 2.4) w.dparts.push(paint(new THREE.BoxGeometry(0.3, 0.05, 4.2).translate(x, 5.22, 0), C('#3a2a22')));
+    const stairs = { color: '#7a7e86', color2: '#5a5e66', mm: '#b8bcc4' };
+    w.ramp(-46, 4.5, -42, 17, 'z', -1, 5.2, 0, stairs);
+    w.ramp(10, 4.5, 14, 17, 'z', -1, 5.2, 0, stairs);
+    w.ramp(38, -17, 42, -4.5, 'z', 1, 5.2, 0, stairs);
+    w.ramp(-66, -17, -62, -4.5, 'z', 1, 5.2, 0, stairs);
+    for (let x = -70; x <= 70; x += 7) if (rnd() < 0.5 && Math.abs(x - 12) > 4 && Math.abs(x + 44) > 4 && Math.abs(x - 40) > 4 && Math.abs(x + 64) > 4) w.prop('car', x, rnd() < 0.5 ? -2.2 : 2.2, Math.PI / 2, ['#c8a020', '#2a2a2a', '#8a1c1c', '#d9d4c3'][Math.floor(rnd() * 4)]);
+
+    // north-east: the half-built tower. Plywood floor at 3.6, a steel floor at 7.2
+    const ply = { color: '#9a8058', color2: '#8a7048', post: '#c8501e', mm: '#c8a860', postEvery: 6 };
+    w.deck(30, -64, 62, -40, 3.6, { ...ply, thick: 0.4, rails: ['n', 'e'], rail: '#ff8a1e' });
+    w.ramp(20, -50, 30, -46, 'x', 1, 3.6, 0, { color: '#9a8058', color2: '#7a6038', mm: '#d8b870' });
+    w.deck(38, -64, 58, -56, 7.2, { ...ply, color: '#6a6e76', color2: '#5a5e66', thick: 0.4, rails: ['n', 'w'], rail: '#ff8a1e' });
+    w.ramp(54, -56, 58, -44, 'z', -1, 7.2, 3.6, { color: '#6a6e76', color2: '#4a4e56', mm: '#d8b870' });
+    w.crane(68, -28);
+    w.patch(18, -70, 70, -22, '#6a6258', 0.014); // dirt lot
+    for (const [x, z, r] of [[24, -60, 0], [24, -30, Math.PI / 2]]) w.prop('container', x, z, r, ['#c8a020', '#b8452c'][Math.floor(rnd() * 2)]);
+    for (let i = 0; i < 8; i++) w.prop(rnd() < 0.5 ? 'crate' : 'barrel', 32 + rnd() * 28, -36 + rnd() * 10);
+    for (let i = 0; i < 4; i++) w.deco('fence', 22 + i * 9, -21, 0, 8);
+
+    // north-west: rooftops climbing toward a water tower, linked by ramps and planks
+    const roofCols = ['#7a4a3a', '#8a5a44', '#5a4a4a', '#6a6a72'];
+    w.roof(-62, -38, 14, 10, 3, roofCols[0]);
+    w.ramp(-66, -33, -62, -24, 'z', -1, 3, 0, { color: '#4a4a50', color2: '#3a3a40' }); // fire escape
+    w.roof(-62, -57, 14, 12, 4.5, roofCols[1]);
+    w.ramp(-64, -51, -60, -43, 'z', -1, 4.5, 3, { color: '#7a5a3a', color2: '#6a4a2a' }); // plank bridge
+    w.roof(-41, -57, 12, 12, 6, roofCols[2]);
+    w.ramp(-55, -59, -47, -55, 'x', 1, 6, 4.5, { color: '#7a5a3a', color2: '#6a4a2a' });
+    w.roof(-41, -40, 10, 10, 8, roofCols[3]);
+    w.ramp(-43, -51, -39, -45, 'z', 1, 8, 6, { color: '#7a5a3a', color2: '#6a4a2a' });
+    w.waterTower(-41, -40, 8);
+    w.building(-24, -44, 8, 12, 10, '#6a4a3a');
+
+    // south-east: loading docks (hop up) and a warehouse roof (stairs + landing)
+    w.block(30, 22, 66, 30, 1.4, '#8a8680', { stripe: '#f2c037' });
+    w.ramp(24, 24, 30, 28, 'x', 1, 1.4, 0, { color: '#8a8680', color2: '#7a7670', stairs: false });
+    w.roof(50, 42, 32, 14, 5.5, '#5c6f7e', { top: '#4a4e54' });
+    w.ramp(28, 33, 34, 45, 'z', 1, 5.5, 0, { color: '#4a4a50', color2: '#3a3a40' });
+    w.deck(28, 45, 34, 49, 5.5, { color: '#4a4a50', color2: '#3a3a40', post: '#2a2a30', postEvery: 6 });
+    for (let x = 32; x <= 64; x += 4) if (rnd() < 0.6) w.prop(rnd() < 0.5 ? 'barrel' : 'crate', x, 19.5);
+    w.prop('forklift', 20, 22, Math.PI / 2);
+
+    // south-west: a footbridge over a side street, a little park
+    w.road(-40, 6, -32, H + 30, 'z');
+    w.deck(-50, 38, -22, 44, 4.6, { color: '#8a5a3a', color2: '#7a4a2a', post: '#3a3e46', rails: ['n', 's'], rail: '#d8d0c0' });
+    w.ramp(-62, 38, -50, 44, 'x', 1, 4.6, 0, { color: '#8a5a3a', color2: '#7a4a2a' });
+    w.ramp(-22, 38, -10, 44, 'x', -1, 4.6, 0, { color: '#8a5a3a', color2: '#7a4a2a' });
+    w.patch(-74, 48, -44, 74, '#4a5a3e', 0.015);
+    for (let i = 0; i < 7; i++) w.prop(rnd() < 0.5 ? 'planter' : 'bench', -72 + rnd() * 26, 50 + rnd() * 22, Math.floor(rnd() * 4) * Math.PI / 2);
+
+    // the spawn plaza, shops along the south and east
+    w.disc(0, 24, 9, '#7c7a7e', 0.02);
+    w.rowhouses(0, 64, 26, 12);
+    w.rowhouses(-6, -26, 18, 10);
+    w.building(64, 2 + 12, 12, 10, 10, '#6a6a72');
+    w.patch(44, -14, 72, 2, '#2e2e34', 0.016); // parking lot (under the El's east end)
+    w.perimeter(12, { palette: ['#7a4a3a', '#8a5a44', '#5a4a4a', '#6a6a72'] });
+    w.scatter(['crate', 'barrel', 'trashcan', 'hydrant', 'lamp', 'dumpster', 'bench'], 70);
   },
 
   // ── Casino Row: the Strip, giant casinos, a fountain show, a parking lot ──

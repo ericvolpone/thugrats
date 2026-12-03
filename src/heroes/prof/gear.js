@@ -76,4 +76,15 @@ export const PROF_GEAR = [
         }, { icd: 0 }) },
     },
   },
+  {
+    id: 'observatory', map: 'the_heights', name: 'Rooftop Observatory', icon: '🛰️', focus: 'drones', focusName: 'Drone Swarm',
+    pieces: ['Antenna Beanie', 'Telescope Mittens', 'Star-Chart Bib', 'Weather-Vane Diaper', 'Lightning-Rod Booties'],
+    bonus: {
+      2: { desc: (k) => `Drone Swarm +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('drones', 'damage', 'pct', 25 * k) },
+      3: { desc: () => 'Drone Swarm +20% area and +10% Recharge Rate.',
+        apply: (c) => { c.abil('drones', 'area', 'pct', 20); c.abil('drones', 'cooldown', 'pct', 10); } },
+      5: { desc: (k) => `Lightning Rod: science abilities deal +${r(35 * k)}% damage to thugs on a level below you.`,
+        apply: (c, k) => c.amp((run, m, a) => (a?.def?.tags?.includes('science') && run.player.y - (m.y ?? 0) > 1.5 ? 0.35 * k : 0)) },
+    },
+  },
 ];

@@ -78,7 +78,9 @@ export class Telegraphs {
     if (shape === 'line') geo.rotateY(Math.PI);
     const mat = this.material(shape, o);
     const g = new THREE.Mesh(geo, mat);
-    g.position.set(o.x, 0.07, o.z);
+    // on the floor it's cast on: o.y, else the surface under it at the hero's level (Run sets floorAt)
+    if (o.y == null) o.y = this.floorAt?.(o.x, o.z) ?? 0;
+    g.position.set(o.x, o.y + 0.07, o.z);
     if (shape === 'cone') g.rotation.y = o.angle - Math.PI / 2;
     if (shape === 'line') g.rotation.y = o.angle;
     g.renderOrder = 2;
@@ -139,7 +141,7 @@ export class Telegraphs {
       u.uFlash.value = 1;
       u.uAlpha.value = Math.max(0, 1 - k) ** 1.5;
       u.uTime.value = this.time;
-      f.g.position.y = 0.09;
+      f.g.position.y = (f.y ?? 0) + 0.09;
       f.g.scale.setScalar(1 + k * 0.06);
       if (f.t >= FLASH_T) {
         this.scene.remove(f.g);
@@ -153,7 +155,7 @@ export class Telegraphs {
   remove(i, flash = false) {
     const t = this.list[i];
     this.list.splice(i, 1);
-    if (flash) { this.flashes.push({ g: t.g, geo: t.geo, mat: t.mat, t: 0 }); return; }
+    if (flash) { this.flashes.push({ g: t.g, geo: t.geo, mat: t.mat, t: 0, y: t.y }); return; }
     this.scene.remove(t.g);
     t.geo.dispose();
     t.mat.dispose();

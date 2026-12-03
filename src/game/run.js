@@ -70,7 +70,7 @@ export class Run {
     this.titanKills = 0;
     this.chestsOpened = 0;
     this.contracts = 0; // completed Crime Titan contracts, spent at the Black Market
-    this.levelBonus = { hp: 0, dmg: 0, luck: 0 };
+    this.levelBonus = { hp: 0, dmg: 0, luck: 0, hero: 0 }; // hero: the hero's own levelStat, summed
     this.banished = new Set(); // ability / item ids never offered again this run
     this.banishes = 3; // shared between abilities and items
     this.maxed = new Set(); // items retired for free once more of them would do nothing
@@ -106,6 +106,8 @@ export class Run {
     this.fx = new FX(this);
     this.telegraphs = new Telegraphs(this.scene);
     this.player = new Player(this, hero);
+    // telegraphs sit on the floor at the hero's level (a deck, a roof) unless told otherwise
+    this.telegraphs.floorAt = (x, z) => this.world.levelAt(x, z, (this.player.grounded ? this.player.y : this.player.ground) + 0.5);
     this.mobs = new MobManager(this);
     this.mobs.prepare(map.roster.map((r) => r.mob));
     this.combat = new Combat(this);
@@ -299,7 +301,11 @@ export class Run {
     }
     this.abilItems = this.allItems().filter((i) => i.def.abil);
     this.stats = computeStats(this);
-    if (itemMaxed(this, def, this.findItem(def.id))) {
+    if (def.jackpot) {
+      this.maxed.add(def.id); // Jackpots arrive maxed
+      this.toast(`🌟 JACKPOT! ${def.icon} ${def.name}`);
+      sfx('victory', 0.6);
+    } else if (itemMaxed(this, def, this.findItem(def.id))) {
       this.maxed.add(def.id);
       this.toast(`⭐ ${def.name} is maxed out and won't be offered again`);
     }
@@ -401,6 +407,7 @@ export class Run {
     this.fx.burst(m.x, 0.8, m.z, m.tier >= 2 ? '#ffd23f' : '#d8d2c8', m.tier >= 2 ? 40 : 6, m.tier >= 2 ? 8 : 4, 0.5);
     const def = m.def;
     if (this.diff.blast && m.tier <= 1 && (m.tier === 1 || (this.diff.blast > 1 && Math.random() < 1 / 12))) this.deathGrenade(m);
+    this.pickups.dropY = m.y ?? 0; // loot lands on the floor the thug died on
     if (m.tier <= 1) {
       this.pickups.gem(m.x, m.z, Math.max(1, Math.round(m.xp)));
       const gc = def.gold * (m.tier === 1 ? 1 : 1);
@@ -487,7 +494,7 @@ export class Run {
     const r = m.tier === 1 ? 3.2 : 2.2, dmg = (m.dmg ?? 10) * (m.tier === 1 ? 1.4 : 1.1), x = m.x, z = m.z;
     this.telegraphs.add('circle', { x, z, r }, m.tier === 1 ? 1.3 : 1.1, (tt) => {
       const p = this.player;
-      if (p.y < 1.6 && this.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) this.hurtPlayer(dmg, null);
+      if (Math.abs(p.y - (tt.y ?? 0)) < 1.6 && this.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) this.hurtPlayer(dmg, null);
       this.fx.telegraphPop(tt);
       this.fx.explosion(x, z, r * 0.8, '#ff6a3a');
     });
@@ -547,8 +554,10 @@ export class Run {
       this.levelBonus.hp += 3;
       this.levelBonus.dmg += 0.01;
       this.levelBonus.luck += 1;
+      const ls = this.hero.levelStat;
+      if (ls) this.levelBonus.hero += ls.per;
       this.player.hp += 3;
-      this.queue.push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck` });
+      this.queue.push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck${ls ? `, ${ls.text}` : ''}` });
       sfx('levelup', 0.15);
       this.fx.ring(this.player.x, this.player.z, 3, '#58c4ff', 0.5);
     }
@@ -646,6 +655,8 @@ export class Run {
       this.addAbility(card.def);
     } else if (card.type === 'abilityUp') {
       card.ability.applyUpgrade(card.up, card.tier, card.gain);
+      // Double Down (Jackpot): the same upgrade again, rolled fresh at the same rarity
+      if (this.findItem('double_down') && card.ability.canOffer(card.up, card.tier)) card.ability.applyUpgrade(card.up, card.tier);
     } else if (card.type === 'item') {
       this.addItem(card.def, card.tier, card.gain);
     } else if (card.type === 'gold') {
@@ -895,7 +906,7 @@ export class Run {
     const D = 12.5 * k;
     this.camera.position.set(p.x + sy * D + rand(-s, s), 14 * k + this.camY, p.z + cy * D + rand(-s, s));
     this.camera.lookAt(p.x - sy * 1.5, 0.8 + this.camY, p.z - cy * 1.5);
-    setSeeThrough(this.camera, p.x, p.y + 1, p.z, k);
+    setSeeThrough(this.camera, p.x, p.y + 1, p.z, k, p.ground);
   }
 
   resize(aspect) {

@@ -68,4 +68,15 @@ export const BOOM_GEAR = [
         apply: (c, k) => c.flag('funhouse', 0.7 * k) },
     },
   },
+  {
+    id: 'demolition_crew', map: 'the_heights', name: 'Demolition Crew', icon: '🏚️', focus: 'mortar', focusName: 'Mortar Strike',
+    pieces: ['Blast-Goggle Helmet', 'Detcord Mittens', 'Hazard-Stripe Bib', 'Rubble Diaper', 'Wrecking Booties'],
+    bonus: {
+      2: { desc: (k) => `Mortar Strike +${r(30 * k)}% damage.`, apply: (c, k) => c.abil('mortar', 'damage', 'pct', 30 * k) },
+      3: { desc: () => 'Mortar Strike +20% area and +10% Recharge Rate.',
+        apply: (c) => { c.abil('mortar', 'area', 'pct', 20); c.abil('mortar', 'cooldown', 'pct', 10); } },
+      5: { desc: (k) => `Controlled Demolition: your explosives deal +${r(35 * k)}% damage to thugs on a level below you.`,
+        apply: (c, k) => c.amp((run, m, a) => (a?.def?.tags?.includes('explosive') && run.player.y - (m.y ?? 0) > 1.5 ? 0.35 * k : 0)) },
+    },
+  },
 ];

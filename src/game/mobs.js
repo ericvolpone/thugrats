@@ -3,7 +3,8 @@ import { mobGeometry, MATS } from '../assets/models.js';
 import { MOBS, BOSSES } from '../data/mobs.js';
 import { BossBrain } from './bossBrain.js';
 import { TAU, rand } from '../util.js';
-import { FlowField, HOP_MAX } from './flow.js';
+import { FlowField, HOP_MAX, FLOW_FAR } from './flow.js';
+import { STEP } from './world.js';
 
 /**
  * All enemies. Regular + elite mobs of a type share one InstancedMesh (one draw
@@ -24,6 +25,10 @@ const RING_ELITE = new THREE.Color('#ff3b6b');
 const RING_BOSS = new THREE.Color('#ff9a1f');
 const WHITE = new THREE.Color(1, 1, 1);
 const GRAVITY = 26;
+/** Charged high jump: wind-up, highest ledge it reaches, how many can be winding up at once. */
+const HJ_WIND = 0.85;
+const HJ_MAX = 7.5;
+const HJ_LIVE = 8;
 
 export const TIER_NAMES = ['Thug', 'Elite', 'Boss', 'Crime Titan'];
 
@@ -37,7 +42,9 @@ export class MobManager {
     this.batches = new Map(); // model -> {mesh, n}
     this.grid = new Map();
     this.cap = 340;
-    this.flow = new FlowField(run.world); // path around buildings (flow.js)
+    this.flow = new FlowField(run.world); // path around buildings and up ramps (flow.js)
+    this.hjLive = 0; // high jumps winding up or in the air
+    this.hjCd = 0;
 
     const blobGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
     this.blobs = new THREE.InstancedMesh(blobGeo, new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.3, depthWrite: false }), CAP + 40);
@@ -119,6 +126,7 @@ export class MobManager {
       slowT: 0, slow: 0, rootT: 0, burnT: 0, burnDps: 0, burnTick: 0, flash: 0, spawnT: 0,
       dead: false, deathT: 0, phase: rand(0, TAU), zoneSlow: 0, fear: false, armor: o.def.armor ?? 0,
       y: 0, vy: 0, grounded: true, hopCd: 0, flowT: 0, losT: rand(0, 0.3), progT: rand(0, 0.6), lastD: Infinity,
+      gy: 0, stuckT: 0, hj: null, climb: 0,
       height: (o.def.h ?? 1.8) * (o.scale ?? 1),
     };
     this.list.push(m);
@@ -220,7 +228,8 @@ export class MobManager {
     const decoys = run.combat.decoys;
     this.rebuildGrid();
     const world = run.world;
-    this.flow.update(dt, p.x, p.z);
+    this.flow.update(dt, p.x, p.z, p.grounded ? p.y : p.ground);
+    this.hjCd -= dt;
 
     for (const m of this.list) {
       if (m.dead) { m.deathT += dt; continue; }
@@ -268,34 +277,56 @@ export class MobManager {
       if (r && dist < r.keep) want = dist < r.keep * 0.7 ? -0.6 : 0;
       if (dist < touch + 0.05) want = 0;
       let nx = dx / dist, nz = dz / dist;
-      if (!m.def.fly && want > 0 && dist > 2.5) {
-        // walls in the way (buildings, containers, anything too tall to hop) or no
-        // progress for a while: follow the flow field around them (flow.js)
+      const fly = m.def.fly;
+      // the floor the target stands on: another level means path up/down, jump, climb or fly
+      const tgtY = tgt === p ? (p.grounded ? p.y : p.ground) : 0;
+      const dy = tgtY - m.y;
+      const level = tgt === p && Math.abs(dy) > 1.2;
+      if (level && !fly && !r && want <= 0) want = 1; // under or over the hero: don't stand there swinging
+      let flowHop = false;
+      if (!fly && want > 0 && (dist > 2.5 || level) && !m.hj && !m.climb) {
+        // walls in the way (buildings, containers, anything too tall to hop), the hero
+        // on another level, or no progress for a while: follow the flow field (flow.js)
         m.losT -= dt;
         if (m.losT <= 0) {
           m.losT = 0.3;
-          if (tgt === p && this.flow.blockedLine(m.x, m.z, p.x, p.z)) m.flowT = Math.max(m.flowT, 0.6);
+          if (tgt === p && (level || this.flow.blockedLine(m.x, m.z, p.x, p.z, m.y))) m.flowT = Math.max(m.flowT, 0.6);
+          // stuck below the hero: no route up, or the way round is much longer than a jump
+          if (level && dy > HOP_MAX - 0.2 && dist < 10) {
+            const steps = this.flow.stepsFrom(m.x, m.z, m.y);
+            m.stuck = steps === FLOW_FAR || steps > dist * 0.5 + 12;
+          } else m.stuck = false;
         }
         m.progT -= dt;
         if (m.progT <= 0) {
           m.progT = 1;
-          if (tgt === p && m.rootT <= 0 && sp > 0.5 && dist > m.lastD - 0.4) m.flowT = Math.max(m.flowT, 3);
+          if (tgt === p && m.rootT <= 0 && sp > 0.5 && dist > m.lastD - 0.4) { m.flowT = Math.max(m.flowT, 3); if (level && dy > 0) m.stuck = true; }
           m.lastD = dist;
         }
         if (m.flowT > 0 && tgt === p) {
           m.flowT -= dt;
-          const f = this.flow.dir(m.x, m.z);
-          if (f) { nx = f[0]; nz = f[1]; }
+          const f = this.flow.dir(m.x, m.z, m.y);
+          if (f) { nx = f.x; nz = f.z; flowHop = f.hop; }
         }
       }
-      // hop onto / over low props (cars, crates, fences) in the way, or up to the player
-      if (!m.def.fly && m.tier < 2) {
+      if (!fly) {
+        m.stuckT = m.stuck && level && dy > 0 ? m.stuckT + dt : Math.max(0, m.stuckT - dt * 2);
+        if (m.stuckT > (m.def.climb ? 0.4 : 1.1) && m.grounded && !m.hj && !m.climb && sp > 0) {
+          const look = m.radius + 0.6;
+          // climbers scale the wall in front of them; anyone else (or a climber with a deck overhead) jumps
+          if (m.def.climb && world.topAt(m.x + nx * look, m.z + nz * look) > m.y + 1 && world.ceilAt(m.x, m.z, m.y + 0.3) > tgtY + 1) m.climb = 6;
+          else this.startHighJump(m, tgtY, dist);
+        }
+      }
+      // hop onto / over low props (cars, crates, fences, docks) in the way, or up to the player
+      if (!fly && !m.hj && !m.climb) {
         m.hopCd -= dt;
         if (m.grounded && m.hopCd <= 0 && sp > 0 && (want > 0 || (tgt === p && p.y > m.y + 0.4 && dist < touch + 1.6))) {
           const look = m.radius + 0.7;
-          const top = world.topAt(m.x + nx * look, m.z + nz * look);
+          const ax = m.x + nx * look, az = m.z + nz * look;
           const cap = m.height < 1 ? HOP_MAX * 0.75 : HOP_MAX; // rats and dogs hop lower
-          if (top > m.y + 0.3 && top <= m.y + cap) {
+          const top = world.groundAt(ax, az, m.y, cap);
+          if ((top > m.y + STEP - 0.1 || (flowHop && top > m.y + 0.2)) && (flowHop || !world.rampAt(ax, az))) {
             m.vy = Math.sqrt(2 * GRAVITY * (top - m.y + 0.45));
             m.grounded = false;
             m.hopCd = 0.6;
@@ -305,16 +336,56 @@ export class MobManager {
       m.vx = nx * sp * want;
       m.vz = nz * sp * want;
       if (m.brain?.dash) { m.vx = m.brain.dash.vx; m.vz = m.brain.dash.vz; }
+      if (m.hj) {
+        // charged high jump: crouch (telegraphed), then straight up and over onto the ledge
+        const j = m.hj;
+        m.vx = m.vz = 0;
+        if (j.wind > 0) {
+          j.wind -= dt;
+          if (j.wind <= 0) {
+            m.vy = Math.sqrt(2 * GRAVITY * Math.max(0.5, j.ly - m.y + 1.1));
+            m.grounded = false;
+            run.fx.burst(m.x, m.y + 0.1, m.z, '#d8d2c8', 8, 3, 0.35, 0.8);
+          }
+        } else if (m.y > j.ly + 0.2) {
+          const hx = j.lx - m.x, hz = j.lz - m.z, hd = Math.hypot(hx, hz);
+          if (hd > 0.05) { const st = Math.min(hd, j.hs * dt); m.x += (hx / hd) * st; m.z += (hz / hd) * st; }
+        }
+      } else if (m.climb) {
+        // climbers go straight up whatever they're pressed against, then step onto the top
+        m.climb = Math.max(0, m.climb - dt);
+        m.vx = nx * sp * 0.6;
+        m.vz = nz * sp * 0.6;
+        m.vy = 0;
+        m.grounded = false;
+        const look = m.radius + 0.6;
+        const wall = world.topAt(m.x + nx * look, m.z + nz * look);
+        const under = world.groundAt(m.x, m.z, m.y);
+        if (under > m.y - 0.6 && under > 0.3) { m.y = Math.max(m.y, under); m.climb = 0; } // over the lip: step on
+        else if (wall < m.y + 0.2 || m.y > tgtY + 0.5 || world.ceilAt(m.x, m.z, m.y + 0.2) < m.y + m.height || !level) m.climb = 0;
+        else m.y += 3.4 * dt;
+      }
       m.x += (m.vx + m.kx) * dt;
       m.z += (m.vz + m.kz) * dt;
-      if (!m.def.fly) {
-        // fall / land on whatever is under us
+      if (fly) {
+        // flyers rise and dive to the hero's level
+        const wy = Math.max(tgtY, 0);
+        m.y += Math.max(-6 * dt, Math.min(5 * dt, (wy - m.y) * Math.min(1, dt * 2.5)));
+        m.gy = world.groundAt(m.x, m.z, m.y);
+      } else if (!m.climb) {
+        // stick to the floor (ramps), or fall / land on whatever is under us. No fall damage.
         const g = world.groundAt(m.x, m.z, m.y);
-        if (!m.grounded || m.y > g + 0.02) {
+        if (m.grounded && m.vy <= 0 && m.y - g < 0.5) m.y = g;
+        else {
           m.vy -= GRAVITY * dt;
+          if (m.vy > 0) { const c = world.ceilAt(m.x, m.z, m.y + 0.3); if (m.y + m.height > c) m.vy = 0; }
           m.y += m.vy * dt;
-          if (m.y <= g) { m.y = g; m.vy = 0; m.grounded = true; } else m.grounded = false;
+          if (m.y <= g) {
+            m.y = g; m.vy = 0; m.grounded = true;
+            if (m.hj && m.hj.wind <= 0) this.endHighJump(m);
+          } else m.grounded = false;
         }
+        m.gy = m.y;
       }
       const kd = Math.exp(-8 * dt);
       m.kx *= kd;
@@ -335,7 +406,7 @@ export class MobManager {
           if (m.windKind === 'melee') {
             // reach is measured from where the mob stands (it may have hopped up onto a car too)
             if (tgt !== p) { if (dist <= touch + (m.def.reach ?? 0.5) + 0.4) run.combat.hitDecoy(tgt); }
-            else if (Math.hypot(p.x - m.x, p.z - m.z) <= touch + (m.def.reach ?? 0.5) + 0.4 && p.y - m.y <= m.height * 0.85 + (m.def.fly ?? 0)) run.hurtPlayer(m.dmg, m);
+            else if (Math.hypot(p.x - m.x, p.z - m.z) <= touch + (m.def.reach ?? 0.5) + 0.4 && p.y - m.y <= m.height * 0.85 + (m.def.fly ?? 0) && m.y - p.y < 1.2) run.hurtPlayer(m.dmg, m);
           } else if (m.windKind === 'ranged') {
             this.fireRanged(m);
           }
@@ -360,7 +431,8 @@ export class MobManager {
         m.x = sx;
         m.z = sz;
         m.spawnT = 0;
-        m.y = 0; m.vy = 0; m.grounded = true; m.flowT = 0;
+        m.y = 0; m.vy = 0; m.grounded = true; m.flowT = 0; m.climb = 0; m.stuckT = 0;
+        if (m.hj) this.endHighJump(m);
       }
     }
 
@@ -369,7 +441,7 @@ export class MobManager {
       if (m.dead) continue;
       if (!m.def.fly) {
         this.each(m.x, m.z, m.radius, (o) => {
-          if (o === m) return;
+          if (o === m || Math.abs(o.y - m.y) > 1.2) return;
           const dx = m.x - o.x, dz = m.z - o.z;
           const d = Math.hypot(dx, dz) || 0.01;
           const overlap = m.radius + o.radius - d;
@@ -379,7 +451,7 @@ export class MobManager {
           m.z += (dz / d) * overlap * wm;
         });
         const bx = m.x, bz = m.z;
-        world.collide(m, m.radius, m.y);
+        if (!(m.hj && m.hj.wind <= 0)) world.collide(m, m.radius, m.y, m.height); // mid-leap: sail over the lip
         // wall slam: a thug knocked hard into a wall (m.slam set by an ability) takes damage
         if (m.slam && !m.dead) {
           if (m.slam.until < run.time) m.slam = null;
@@ -406,6 +478,7 @@ export class MobManager {
     // remove finished corpses
     for (let i = this.list.length - 1; i >= 0; i--) {
       const m = this.list[i];
+      if (m.dead && m.hj) this.endHighJump(m);
       if (m.dead && m.deathT > 0.4) {
         if (m.mesh) { this.scene.remove(m.mesh); }
         this.list[i] = this.list[this.list.length - 1];
@@ -415,6 +488,49 @@ export class MobManager {
     this.draw();
   }
 
+  /**
+   * Telegraphed charged high jump onto the hero's ledge: a warning circle where
+   * it will land, a crouch, then a leap. Landing on the hero hurts.
+   */
+  startHighJump(m, ly, dist) {
+    const p = this.run.player, w = this.run.world;
+    if (this.hjLive >= HJ_LIVE || this.hjCd > 0 || m.rootT > 0 || m.brain?.busy) return;
+    if (ly - m.y > HJ_MAX || dist > 10) return;
+    if (w.ceilAt(m.x, m.z, m.y + 0.3) < ly + 2) return; // a deck overhead: can't jump from here
+    // land on the hero's floor, a step short of the hero
+    const d = dist || 1, back = Math.min(1.6, d * 0.5);
+    let lx = p.x - ((p.x - m.x) / d) * back, lz = p.z - ((p.z - m.z) / d) * back;
+    if (Math.abs(w.groundAt(lx, lz, ly + 0.3) - ly) > 0.4) { lx = p.x; lz = p.z; }
+    const boss = m.tier >= 2;
+    const wind = boss ? 1.2 : HJ_WIND;
+    // flight above the ledge ≈ 2·√(2·0.9/g); move over the lip in that time
+    const air = 2 * Math.sqrt(1.8 / GRAVITY) + Math.sqrt(2 * Math.max(0.5, ly - m.y + 1.1) / GRAVITY) * 0.2;
+    const hd = Math.hypot(lx - m.x, lz - m.z);
+    const r = boss ? m.radius + 1.6 : 1.3;
+    const run = this.run;
+    const tele = run.telegraphs.add('circle', { x: lx, z: lz, r, y: ly }, wind + air + 0.25, (tt) => {
+      if (m.dead) return;
+      const pp = run.player;
+      if (Math.abs(pp.y - ly) < 1.4 && run.telegraphs.constructor.contains(tt, pp.x, pp.z, pp.radius * 0.5)) run.hurtPlayer(m.dmg * (boss ? 1 : 0.6), m);
+      run.fx.burst(lx, ly + 0.15, lz, '#d8d2c8', boss ? 16 : 8, boss ? 5 : 3, 0.35, 0.8);
+      if (boss) run.shake(0.12);
+    });
+    if (tele) tele.owner = m;
+    m.hj = { wind, lx, lz, ly, hs: Math.max(5, hd / Math.max(0.25, air * 0.8)), tele };
+    m.stuckT = 0;
+    m.stuck = false;
+    this.hjLive++;
+    this.hjCd = 0.12;
+  }
+
+  endHighJump(m) {
+    if (!m.hj) return;
+    m.hj = null;
+    this.hjLive = Math.max(0, this.hjLive - 1);
+    m.flowT = 0;
+    m.lastD = Infinity;
+  }
+
   fireRanged(m) {
     const p = this.run.player;
     const r = m.def.ranged;
@@ -422,7 +538,8 @@ export class MobManager {
     const base = Math.atan2(p.x - m.x, p.z - m.z);
     for (let i = 0; i < n; i++) {
       const a = base + (i - (n - 1) / 2) * 0.22;
-      this.run.enemyShot({ x: m.x, z: m.z, y: 1.1 * m.scale, angle: a, speed: r.speed, dmg: r.dmg * this.run.mobScale().dmg * (m.tier === 1 ? 1.5 : 1), color: r.color, size: r.size, src: m });
+      const y0 = m.y + (m.def.fly ?? 0) + 1.1 * m.scale, dh = Math.hypot(p.x - m.x, p.z - m.z) || 1;
+      this.run.enemyShot({ x: m.x, z: m.z, y: y0, vy: Math.max(-12, Math.min(12, ((p.y + 0.8 - y0) * r.speed) / dh)), angle: a, speed: r.speed, dmg: r.dmg * this.run.mobScale().dmg * (m.tier === 1 ? 1.5 : 1), color: r.color, size: r.size, src: m });
     }
   }
 
@@ -433,7 +550,8 @@ export class MobManager {
     for (const m of this.list) {
       const deathK = m.dead ? Math.min(1, m.deathT / 0.35) : 0;
       const grow = m.spawnT < 1 ? 0.3 + 0.7 * m.spawnT : 1;
-      const squash = 1 + m.flash * 0.18;
+      const crouch = m.hj && m.hj.wind > 0 ? 1 + 0.35 * Math.min(1, 1 - m.hj.wind / HJ_WIND) : 1;
+      const squash = (1 + m.flash * 0.18) * crouch;
       const sc = m.scale * grow * (1 - deathK * 0.6);
       const walk = Math.hypot(m.vx, m.vz) > 0.2 ? 1 : 0;
       const sway = Math.sin(m.phase) * 0.1 * walk;
@@ -467,12 +585,12 @@ export class MobManager {
       }
       if (!m.dead && blobs < CAP + 40) {
         const r = m.radius * 1.15 * grow;
-        _m.makeScale(r, 1, r).setPosition(m.x, (m.def.fly ? 0 : m.y) + 0.03, m.z);
+        _m.makeScale(r, 1, r).setPosition(m.x, m.gy + 0.03, m.z);
         this.blobs.setMatrixAt(blobs++, _m);
       }
       if (!m.dead && m.tier >= 1 && rings < 80) {
         const r = m.radius * 1.25 + Math.sin(t * 4) * 0.05;
-        _m.makeScale(r, 1, r).setPosition(m.x, (m.def.fly ? 0 : m.y) + 0.08, m.z);
+        _m.makeScale(r, 1, r).setPosition(m.x, m.gy + 0.08, m.z);
         this.rings.setColorAt(rings, m.tier === 1 ? RING_ELITE : RING_BOSS);
         this.rings.setMatrixAt(rings++, _m);
       }

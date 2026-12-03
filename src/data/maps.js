@@ -165,6 +165,36 @@ export const MAPS = [
     ],
     bossSpawns: [[-34, -22], [34, -22], [-40, 30], [40, 30]],
   },
+  {
+    // the levels map: decks, ramps and rooftops (see layouts.js the_heights, world.js deck/ramp/roof)
+    id: 'the_heights',
+    spawn: [0, 24],
+    name: 'The Heights',
+    blurb: 'An elevated train, a half-built tower and rooftops for days. Take the high ground. They will come up after you.',
+    requires: 'coney_island',
+    theme: {
+      ground: '#56545a', street: '#36363c', line: '#f2d23a', sidewalk: '#7c7a7e',
+      buildings: ['#7a4a3a', '#8a5a44', '#5a4a4a', '#6a6a72', '#9a7a5a'], windows: '#ffd77a',
+      sky: '#1a1e2c', fog: '#2c3346', hemi: ['#ffe0c0', '#30364a'], sun: '#ffe2b8',
+      props: ['crate', 'barrel', 'dumpster', 'lamp', 'hydrant', 'trashcan'],
+    },
+    roster: [
+      { mob: 'pigeon', from: 0, w: 9 },
+      { mob: 'hardhat', from: 0.5, w: 7 },
+      { mob: 'window_washer', from: 1.5, w: 5 },
+      { mob: 'transit_cop', from: 2.5, w: 4 },
+      { mob: 'riveter', from: 3, w: 4 },
+      { mob: 'alley_cat', from: 4, w: 3 },
+      { mob: 'ironworker', from: 6, w: 2.5 },
+    ],
+    bosses: ['building_inspector'],
+    titans: [
+      { boss: 'wrecking_wanda', pos: [-20, -68], cond: { level: 15 } },
+      { boss: 'union_boss', pos: [64, 62], cond: { gold: 375 } },
+      { boss: 'the_developer', pos: [-58, 58], cond: { titans: 2, level: 23 } },
+    ],
+    bossSpawns: [[-26, 30], [30, -16], [-18, -40], [16, 46]],
+  },
 ];
 
 export const MAP_DEFAULTS = {

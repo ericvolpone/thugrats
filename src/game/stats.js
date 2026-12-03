@@ -59,6 +59,7 @@ export function computeStats(run) {
   s.maxHp += run.levelBonus.hp;
   s.dmg += run.levelBonus.dmg;
   s.luck += run.levelBonus.luck ?? 0;
+  if (run.hero.levelStat) s[run.hero.levelStat.stat] += run.levelBonus.hero ?? 0;
   for (const it of run.allItems()) it.def.stats?.(it.power, s, run, it);
   for (const id in run.buffs) run.buffs[id].stats?.(s, run.buffs[id], run);
   s.pickup *= 1 + s.pickupPct;

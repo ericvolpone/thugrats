@@ -7,6 +7,28 @@ import { paint, C, mulberry32 } from '../util.js';
 import { MAP_DEFAULTS } from '../data/maps.js';
 import { LAYOUTS } from './layouts.js';
 
+/** How far up a walker steps without hopping (ramps, kerbs, the lip where a ramp meets a deck). */
+export const STEP = 0.45;
+/** Body height used for "do I fit under that deck" tests. */
+export const BODY_H = 1.7;
+const GCELL = 8; // collider index cell (m)
+/** Level pieces snap to the 2m flow-field grid (even coordinates), so every cell is fully on or off a floor. */
+const snap = (v) => Math.round(v / 2) * 2;
+const GPAD = 3.2; // biggest body radius a single-cell lookup must cover
+
+/**
+ * Surface height of collider r at (x, z). Flat colliders are their top `h`;
+ * ramps ({ramp: {axis, dir, h0}}) slope from h0 at their low end up to h at the
+ * high end (dir +1 = rising toward x1 / z1).
+ */
+export function surf(r, x, z) {
+  const rp = r.ramp;
+  if (!rp) return r.h;
+  const t = rp.axis === 'x' ? (x - r.x0) / (r.x1 - r.x0) : (z - r.z0) / (r.z1 - r.z0);
+  const k = Math.max(0, Math.min(1, rp.dir > 0 ? t : 1 - t));
+  return rp.h0 + (r.h - rp.h0) * k;
+}
+
 /** Prop colliders: [half-width, half-depth, top height, shape]. Under ~2.1m can be jumped onto. */
 const COLLIDE = {
   dumpster: [1.2, 0.8, 1.4, 'rect'], car: [1.1, 2.2, 1.45, 'rect'], container: [1.6, 3.8, 3, 'rect'], crate: [0.6, 0.6, 1], barrel: [0.45, 0.45, 1.1],
@@ -26,8 +48,11 @@ export class World {
     this.scene = scene;
     this.map = map;
     this.half = MAP_DEFAULTS.half;
-    this.rects = []; // {x0,z0,x1,z1,h,kind}
+    // static colliders. Solid from y0 (default 0) up to h. Decks have y0 > 0 (you
+    // walk under them), ramps slope (see surf). kind: building | prop | water | deck | ramp | roof
+    this.rects = []; // {x0,z0,x1,z1,h,kind,y0?,ramp?}
     this.circles = []; // {x,z,r,h}
+    this.levels = false; // true once the layout adds decks / ramps / roofs (flow field goes 3D)
     this.mm = []; // minimap ground features {x0,z0,x1,z1,color} | {x,z,r,color}
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -37,6 +62,7 @@ export class World {
     this.gparts = [];
     this.bparts = [];
     this.pparts = [];
+    this.dparts = []; // decks: their own see-through variant (clears overhead all round the hero)
 
     // ground
     const H = this.half + 30;
@@ -52,9 +78,30 @@ export class World {
     // buildings and props get the see-through cutout (seeThrough.js) so they never hide the hero
     if (this.bparts.length) this.group.add(new THREE.Mesh(mergeGeometries(this.bparts), seeThroughMaterial()));
     if (this.pparts.length) this.group.add(new THREE.Mesh(mergeGeometries(this.pparts), seeThroughMaterial()));
-    this.gparts = this.bparts = this.pparts = null;
+    if (this.dparts.length) this.group.add(new THREE.Mesh(mergeGeometries(this.dparts), seeThroughMaterial(true)));
+    this.gparts = this.bparts = this.pparts = this.dparts = null;
     this.buildAltars(map);
+    this.index();
   }
+
+  /** Bucket colliders into a coarse grid so per-entity queries only scan nearby ones. */
+  index() {
+    const G = (this.gN = Math.ceil((this.half + 24) * 2 / GCELL));
+    this.gOff = G * GCELL / 2;
+    this.cells = Array.from({ length: G * G }, () => ({ rects: [], circles: [] }));
+    const put = (x0, z0, x1, z1, list, o) => {
+      const c0 = this.gi(x0 - GPAD), c1 = this.gi(x1 + GPAD), r0 = this.gi(z0 - GPAD), r1 = this.gi(z1 + GPAD);
+      for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) this.cells[cz * G + cx][list].push(o);
+    };
+    for (const r of this.rects) put(r.x0, r.z0, r.x1, r.z1, 'rects', r);
+    for (const c of this.circles) put(c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, 'circles', c);
+    this.slabs = this.rects.filter((r) => r.y0 > 0);
+  }
+
+  gi(v) { return Math.max(0, Math.min(this.gN - 1, Math.floor((v + this.gOff) / GCELL))); }
+
+  /** Colliders near (x, z) (within GPAD of the point). */
+  cellAt(x, z) { return this.cells ? this.cells[this.gi(z) * this.gN + this.gi(x)] : this; } // (whole lists while the layout builds)
 
   // ── layout helpers (used by game/layouts.js) ──────────────────────────────
   clear(x, z, r) {
@@ -135,6 +182,104 @@ export class World {
     }
     this.circles.push({ x, z, r: r + 0.2, h: 99 });
     this.mm.push({ x, z, r, color: '#3aa0e0' });
+  }
+
+  // ── levels: decks you can walk under, ramps, rooftops ───────────────────
+  /**
+   * Raised walkable deck (boardwalk, El platform, scaffold floor): top at h,
+   * a `thick` slab under it, posts every ~`post` metres along its long edges.
+   * You can walk under it (clearance h − thick).
+   */
+  deck(x0, z0, x1, z1, h, o = {}) {
+    [x0, z0, x1, z1] = [snap(x0), snap(z0), snap(x1), snap(z1)];
+    const thick = o.thick ?? 0.45, col = C(o.color ?? '#7a6a5a'), col2 = C(o.color2 ?? o.color ?? '#6a5a4a');
+    const along = x1 - x0 >= z1 - z0 ? 'x' : 'z';
+    const plank = o.plank ?? 1.2;
+    // segments across the planks so the per-face paint shows them
+    const segX = along === 'z' ? Math.min(80, Math.ceil((x1 - x0) / plank)) : 1, segZ = along === 'x' ? Math.min(80, Math.ceil((z1 - z0) / plank)) : 1;
+    this.dparts.push(paint(new THREE.BoxGeometry(x1 - x0, thick, z1 - z0, segX, 1, segZ).translate((x0 + x1) / 2, h - thick / 2, (z0 + z1) / 2),
+      (p) => (Math.floor((along === 'x' ? p.z : p.x) / plank) % 2 ? col : col2), 0.04));
+    this.rects.push({ x0, z0, x1, z1, h, y0: h - thick, kind: 'deck' });
+    const postC = C(o.post ?? '#4a4a52'), step = o.postEvery ?? 8;
+    if (o.posts !== false) {
+      const len = along === 'x' ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / step));
+      for (let i = 0; i <= n; i++) {
+        const u = (along === 'x' ? x0 : z0) + (len * i) / n;
+        for (const v of along === 'x' ? [z0 + 0.4, z1 - 0.4] : [x0 + 0.4, x1 - 0.4]) {
+          const [px, pz] = along === 'x' ? [Math.min(x1 - 0.4, Math.max(x0 + 0.4, u)), v] : [v, Math.min(z1 - 0.4, Math.max(z0 + 0.4, u))];
+          this.bparts.push(paint(new THREE.BoxGeometry(0.45, h - thick, 0.45).translate(px, (h - thick) / 2, pz), postC));
+          this.circles.push({ x: px, z: pz, r: 0.35, h: h - thick });
+        }
+      }
+    }
+    // railings: low visual rails on the sides listed (no collision; you can step off)
+    for (const side of o.rails ?? []) {
+      const rc = C(o.rail ?? '#c8b040');
+      const [a, b] = side === 'n' ? [[x0, z0], [x1, z0]] : side === 's' ? [[x0, z1], [x1, z1]] : side === 'w' ? [[x0, z0], [x0, z1]] : [[x1, z0], [x1, z1]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const geo = new THREE.BoxGeometry(side === 'n' || side === 's' ? len : 0.08, 0.08, side === 'n' || side === 's' ? 0.08 : len);
+      this.dparts.push(paint(geo.translate((a[0] + b[0]) / 2, h + 0.9, (a[1] + b[1]) / 2), rc));
+    }
+    this.mm.push({ x0, z0, x1, z1, color: o.mm ?? '#b8a890', level: h });
+    this.levels = true;
+  }
+
+  /**
+   * Walkable ramp / stairs over [x0,x1]×[z0,z1], climbing from h0 to h1 along
+   * `axis` ('x' or 'z'); dir +1 rises toward x1/z1, −1 toward x0/z0. Solid
+   * underneath; its sides are walls where it is taller than a step.
+   */
+  ramp(x0, z0, x1, z1, axis, dir, h1, h0 = 0, o = {}) {
+    [x0, z0, x1, z1] = [snap(x0), snap(z0), snap(x1), snap(z1)];
+    const w = x1 - x0, d = z1 - z0;
+    const tread = o.stairs === false ? 0 : 0.6;
+    const segs = Math.min(60, Math.ceil((axis === 'x' ? w : d) / (tread || 2)));
+    const geo = new THREE.BoxGeometry(w, 1, d, axis === 'x' ? segs : 1, 1, axis === 'z' ? segs : 1).translate((x0 + x1) / 2, 0.5, (z0 + z1) / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 0.5) continue;
+      const t = axis === 'x' ? (pos.getX(i) - x0) / w : (pos.getZ(i) - z0) / d;
+      pos.setY(i, h0 + (h1 - h0) * (dir > 0 ? t : 1 - t));
+    }
+    const col = C(o.color ?? '#8a8478'), col2 = C(o.color2 ?? '#6e6a62');
+    this.bparts.push(paint(geo, (p) => (tread && p.y > 0.2 && Math.floor((axis === 'x' ? p.x : p.z) / tread) % 2 ? col2 : col), 0.03));
+    this.rects.push({ x0, z0, x1, z1, h: h1, kind: 'ramp', ramp: { axis, dir, h0 } });
+    this.mm.push({ x0, z0, x1, z1, color: o.mm ?? '#c8c0a8', level: (h0 + h1) / 2, ramp: { axis, dir } });
+    this.levels = true;
+  }
+
+  /** A building with a walkable flat roof at h (reach it by ramp, stairs or a neighbouring deck). */
+  roof(x, z, w, d, h, color, o = {}) {
+    const [x0, z0, x1, z1] = [snap(x - w / 2), snap(z - d / 2), snap(x + w / 2), snap(z + d / 2)];
+    [x, z, w, d] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0];
+    if (!this.rectClear(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 1)) return false;
+    this.bparts.push(PROPS.building(w, d, h, color, this.seed++, o.windows ?? this.th.windows ?? '#ffd77a').translate(x, 0, z));
+    // tar-paper top + a parapet lip (on the see-through mesh, so it fades with the walls)
+    this.bparts.push(paint(new THREE.BoxGeometry(w - 0.6, 0.06, d - 0.6).translate(x, h + 0.03, z), C(o.top ?? '#5a5a5e'), 0.06));
+    this.rects.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2, h, kind: 'roof' });
+    this.mm.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2, color: o.mm ?? '#9a8a8a', level: h });
+    this.levels = true;
+    return true;
+  }
+
+  /** A solid walkable block (loading dock, concrete plinth) with its top at h. */
+  block(x0, z0, x1, z1, h, color = '#8a8680', o = {}) {
+    [x0, z0, x1, z1] = [snap(x0), snap(z0), snap(x1), snap(z1)];
+    const top = C(o.top ?? color), side = C(o.side ?? '#6a6660');
+    this.bparts.push(paint(new THREE.BoxGeometry(x1 - x0, h, z1 - z0).translate((x0 + x1) / 2, h / 2, (z0 + z1) / 2), (p) => (p.y > h - 0.05 ? top : side), 0.05));
+    if (o.stripe) this.bparts.push(paint(new THREE.BoxGeometry(x1 - x0 + 0.02, 0.18, z1 - z0 + 0.02).translate((x0 + x1) / 2, h - 0.12, (z0 + z1) / 2), C(o.stripe)));
+    this.rects.push({ x0, z0, x1, z1, h, kind: 'roof' });
+    this.mm.push({ x0, z0, x1, z1, color: o.mm ?? '#a8a49a', level: h });
+    this.levels = true;
+  }
+
+  /** Rooftop water tower on a roof at height y (blocks the middle of the roof). */
+  waterTower(x, z, y, r = 1.6) {
+    const wood = C('#7a5a3a'), band = C('#3a3a3a');
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.bparts.push(paint(new THREE.BoxGeometry(0.2, 2.2, 0.2).translate(x + dx * r * 0.6, y + 1.1, z + dz * r * 0.6), band));
+    this.bparts.push(paint(new THREE.CylinderGeometry(r, r, 2.6, 12).translate(x, y + 3.5, z), (p) => (Math.abs(p.y - (y + 3.5)) < 0.1 ? band : wood), 0.05));
+    this.bparts.push(paint(new THREE.ConeGeometry(r * 1.08, 1, 12).translate(x, y + 5.3, z), C('#4a3a2a')));
+    this.circles.push({ x, z, r: r * 0.8, h: y + 5.8 });
   }
 
   building(x, z, w, d, h, color, windows = this.th.windows ?? '#ffd77a') {
@@ -279,6 +424,7 @@ export class World {
       const x = (this.rnd() * 2 - 1) * lim, z = (this.rnd() * 2 - 1) * lim;
       if (o.maxZ != null && z > o.maxZ) continue;
       if (this.solidAt(x, z, 3) || this.circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 2.5)) continue;
+      if (this.rects.some((r) => r.ramp && x > r.x0 - 3 && x < r.x1 + 3 && z > r.z0 - 3 && z < r.z1 + 3)) continue; // never block a ramp
       const rot = Math.floor(this.rnd() * 4) * (Math.PI / 2);
       const args = kind === 'car' ? [['#8a1c1c', '#1c3a8a', '#d9d4c3', '#2a2a2a', '#3a6b3a'][Math.floor(this.rnd() * 5)]]
         : kind === 'container' ? [['#b8452c', '#2c6bb8', '#3a8a4a', '#c8a020'][Math.floor(this.rnd() * 4)]] : [];
@@ -315,18 +461,19 @@ export class World {
     }
   }
 
-  /** Would a walker on the ground bump into something at (x, z)? (rects + circles) */
+  /** Would a walker on the ground bump into something at (x, z)? (rects + circles; decks overhead don't count) */
   blockedAt(x, z) {
-    for (const r of this.rects) if (r.h > 0.3 && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true;
-    for (const c of this.circles) if (c.h > 0.3 && c.r > 0.5 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r) return true;
+    const cell = this.cellAt(x, z);
+    for (const r of cell.rects) if (r.h > 0.3 && !(r.y0 > 2) && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) return true;
+    for (const c of cell.circles) if (c.h > 0.3 && c.r > 0.5 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r) return true;
     return false;
   }
 
-  /** Can the player walk up to (x, z)? Nothing taller than a step (or water) within `pad`. */
+  /** Can the player walk up to (x, z) on the ground? Nothing taller than a step (or water) within `pad`. */
   freeAt(x, z, pad = 1) {
     const lim = this.half - 3;
     if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
-    for (const r of this.rects) if (r.h > 0.3 && x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return false;
+    for (const r of this.rects) if (r.h > 0.3 && !(r.y0 > 2) && x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return false;
     for (const c of this.circles) if (c.h > 0.3 && Math.hypot(x - c.x, z - c.z) < c.r + pad) return false;
     return true;
   }
@@ -344,10 +491,13 @@ export class World {
     return [x, z];
   }
 
-  /** Is (x,z) inside a building/large prop? pad grows the test. */
+  /** Is (x,z) at height y inside a building/large prop/deck slab? pad grows the test. */
   solidAt(x, z, pad = 0, y = 0.7) {
-    for (const r of this.rects) {
-      if (r.h > y && x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return true;
+    const rects = pad <= GPAD ? this.cellAt(x, z).rects : this.rects;
+    for (const r of rects) {
+      if (y <= (r.y0 ?? 0) || !(x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad)) continue;
+      const top = r.ramp ? surf(r, Math.max(r.x0, Math.min(x, r.x1)), Math.max(r.z0, Math.min(z, r.z1))) : r.h;
+      if (top > y) return true;
     }
     return false;
   }
@@ -355,38 +505,83 @@ export class World {
   /** Top of the tallest collider covering (x, z) (0 = open ground). */
   topAt(x, z) {
     let h = 0;
-    for (const r of this.rects) if (r.h > h && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) h = r.h;
-    for (const c of this.circles) if (c.h > h && (x - c.x) ** 2 + (z - c.z) ** 2 <= c.r * c.r) h = c.h;
+    const cell = this.cellAt(x, z);
+    for (const r of cell.rects) if (r.h > h && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) h = Math.max(h, surf(r, x, z));
+    for (const c of cell.circles) if (c.h > h && (x - c.x) ** 2 + (z - c.z) ** 2 <= c.r * c.r) h = c.h;
     return h;
   }
 
   /**
    * Height of the surface under (x, z) that something at height y can stand on
-   * (tops up to `step` above y count, so you can land on what you clear).
+   * (tops up to `step` above y count, so you can land on what you clear and
+   * walk up ramps). Decks above you don't count: you're under them.
    */
-  groundAt(x, z, y = 0, step = 0.25) {
+  groundAt(x, z, y = 0, step = STEP) {
     let g = 0;
-    for (const r of this.rects) {
-      if (r.h > y + step || r.h <= g) continue;
-      if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) g = r.h;
+    const cell = this.cellAt(x, z), lim = y + step;
+    for (const r of cell.rects) {
+      if (r.h <= g || !(x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1)) continue;
+      const top = r.ramp ? surf(r, x, z) : r.h;
+      if (top <= lim && top > g) g = top;
     }
-    for (const c of this.circles) {
-      if (c.h > y + step || c.h <= g) continue;
+    for (const c of cell.circles) {
+      if (c.h > lim || c.h <= g) continue;
       if ((x - c.x) ** 2 + (z - c.z) ** 2 <= c.r * c.r) g = c.h;
     }
     return g;
   }
 
+  /** Nothing overhead (no deck) within pad of (x, z)? (the evac chopper needs open sky) */
+  openSky(x, z, pad = 0) {
+    for (const r of this.slabs ?? []) if (x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) return false;
+    return true;
+  }
+
+  /**
+   * Height of the level floor (deck, ramp, roof, dock) under (x, z) for something
+   * at height y, ignoring props like cars and crates. 0 = the street. Telegraphs
+   * and loot use this so they sit on the floor, not on a car roof.
+   */
+  levelAt(x, z, y = 0) {
+    if (!this.levels) return 0;
+    let g = 0;
+    const lim = y + STEP;
+    for (const r of this.cellAt(x, z).rects) {
+      if (r.kind !== 'deck' && r.kind !== 'ramp' && r.kind !== 'roof') continue;
+      if (!(x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1)) continue;
+      const top = r.ramp ? surf(r, x, z) : r.h;
+      if (top <= lim && top > g) g = top;
+    }
+    return g;
+  }
+
+  /** Is (x, z) on a ramp? (mobs walk up ramps instead of hopping them) */
+  rampAt(x, z) {
+    for (const r of this.cellAt(x, z).rects) if (r.ramp && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
+    return false;
+  }
+
+  /** Underside of the lowest deck above height y at (x, z) (Infinity = open sky). */
+  ceilAt(x, z, y = 0) {
+    let c = Infinity;
+    for (const r of this.slabs ?? []) if (r.y0 > y && r.y0 < c && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) c = r.y0;
+    return c;
+  }
+
   /**
    * Push a circle-bodied entity {x,z,radius} out of all colliders and the arena
-   * edge. Colliders whose top is below `y` are ignored (you're above them).
+   * edge. Colliders you can step onto from height y are ignored (you're above
+   * them, or about to walk up them), and so are decks you fit under (body hgt).
    */
-  collide(e, rad = e.radius, y = 0) {
-    for (const r of this.rects) {
-      if (r.h <= y + 0.05) continue;
+  collide(e, rad = e.radius, y = 0, hgt = BODY_H) {
+    const cell = rad <= GPAD ? this.cellAt(e.x, e.z) : this;
+    const lim = y + STEP;
+    for (const r of cell.rects) {
+      if (r.h <= lim || (r.y0 && y + hgt <= r.y0)) continue;
       if (e.x < r.x0 - rad || e.x > r.x1 + rad || e.z < r.z0 - rad || e.z > r.z1 + rad) continue;
       const cx = Math.max(r.x0, Math.min(e.x, r.x1));
       const cz = Math.max(r.z0, Math.min(e.z, r.z1));
+      if (r.ramp && surf(r, cx, cz) <= lim) continue; // walking up (or along) the ramp
       let dx = e.x - cx, dz = e.z - cz;
       const d = Math.hypot(dx, dz);
       if (d === 0) {
@@ -399,15 +594,15 @@ export class World {
         e.z = cz + (dz / d) * rad;
       }
     }
-    for (const c of this.circles) {
-      if (c.h <= y + 0.05) continue;
+    for (const c of cell.circles) {
+      if (c.h <= lim) continue;
       const dx = e.x - c.x, dz = e.z - c.z;
       const d = Math.hypot(dx, dz), m = c.r + rad;
       if (d < m && d > 0) { e.x = c.x + (dx / d) * m; e.z = c.z + (dz / d) * m; }
     }
-    const lim = this.half - 1;
-    e.x = Math.max(-lim, Math.min(lim, e.x));
-    e.z = Math.max(-lim, Math.min(lim, e.z));
+    const lim2 = this.half - 1;
+    e.x = Math.max(-lim2, Math.min(lim2, e.x));
+    e.z = Math.max(-lim2, Math.min(lim2, e.z));
   }
 
   dispose() {

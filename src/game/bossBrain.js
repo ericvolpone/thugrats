@@ -26,7 +26,7 @@ export class BossBrain {
       const d = this.dash;
       d.left -= Math.hypot(d.vx, d.vz) * dt;
       const p = this.run.player;
-      if (!d.hit && p.y < 1.8 && Math.hypot(p.x - m.x, p.z - m.z) < m.radius + p.radius + 0.3) {
+      if (!d.hit && Math.abs(p.y - m.y) < 1.8 && Math.hypot(p.x - m.x, p.z - m.z) < m.radius + p.radius + 0.3) {
         d.hit = true;
         this.run.hurtPlayer(d.dmg, m);
       }
@@ -52,7 +52,7 @@ export class BossBrain {
     const run = this.run;
     const t = run.telegraphs.add(shape, o, delay, (tt) => {
       const p = run.player;
-      if (p.y < 1.6 && run.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) run.hurtPlayer(dmg, this.m);
+      if (Math.abs(p.y - (tt.y ?? 0)) < 1.6 && run.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) run.hurtPlayer(dmg, this.m);
       run.fx.telegraphPop(tt);
       after?.(tt);
     });
@@ -123,7 +123,7 @@ export class BossBrain {
           if (m.dead) return;
           for (let i = 0; i < d.count; i++) {
             const a = (i / d.count) * TAU + rand(0, 0.2);
-            run.enemyShot({ x: m.x, z: m.z, y: 1.2, angle: a, speed: d.speed, dmg, color: d.color, size: 0.45, src: m });
+            run.enemyShot({ x: m.x, z: m.z, y: m.y + 1.2, angle: a, speed: d.speed, dmg, color: d.color, size: 0.45, src: m });
           }
           run.fx.ring(m.x, m.z, 3, d.color, 0.4);
         });
@@ -134,7 +134,8 @@ export class BossBrain {
           run.later(0.3 + i * 0.08, () => {
             if (m.dead) return;
             const a = Math.atan2(p.x - m.x, p.z - m.z) + rand(-d.spread, d.spread) * 0.5;
-            run.enemyShot({ x: m.x, z: m.z, y: 1.4, angle: a, speed: d.speed, dmg, color: d.color, size: 0.35, src: m });
+            const dh = Math.hypot(p.x - m.x, p.z - m.z) || 1;
+            run.enemyShot({ x: m.x, z: m.z, y: m.y + 1.4, vy: Math.max(-12, Math.min(12, ((p.y + 0.8 - m.y - 1.4) * d.speed) / dh)), angle: a, speed: d.speed, dmg, color: d.color, size: 0.35, src: m });
           });
         }
         break;

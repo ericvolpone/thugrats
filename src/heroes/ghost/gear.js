@@ -86,4 +86,15 @@ export const GHOST_GEAR = [
         }, { icd: 0.15 }) },
     },
   },
+  {
+    id: 'ghost_rooftop_runner', map: 'the_heights', name: 'Rooftop Runner', icon: '🦇', focus: 'shuriken', focusName: 'Shuriken Ring',
+    pieces: ['Gargoyle Hood', 'Grapple Mittens', 'Night-Sky Bib', 'Chimney-Soot Diaper', 'Gutter Booties'],
+    bonus: {
+      2: { desc: (k) => `Shuriken Ring +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('shuriken', 'damage', 'pct', 25 * k) },
+      3: { desc: () => 'Shuriken Ring +20% area and +5% move speed.',
+        apply: (c) => { c.abil('shuriken', 'area', 'pct', 20); c.stat('speedPct', 0.05); } },
+      5: { desc: (k) => `Death From Above: you deal +${r(35 * k)}% damage to thugs on a level below you.`,
+        apply: (c, k) => c.amp((run, m) => (run.player.y - (m.y ?? 0) > 1.5 ? 0.35 * k : 0)) },
+    },
+  },
 ];

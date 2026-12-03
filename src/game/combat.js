@@ -137,7 +137,7 @@ export class Combat {
 
   enemyShot(o) {
     if (this.eshots.length >= MAX_E) return;
-    this.eshots.push({ x: o.x, z: o.z, y: o.y ?? 1, vx: Math.sin(o.angle) * o.speed, vz: Math.cos(o.angle) * o.speed, life: 4, dmg: o.dmg, color: o.color ?? '#fff', size: o.size ?? 0.25, src: o.src });
+    this.eshots.push({ x: o.x, z: o.z, y: o.y ?? 1, vy: o.vy ?? 0, vx: Math.sin(o.angle) * o.speed, vz: Math.cos(o.angle) * o.speed, life: 4, dmg: o.dmg, color: o.color ?? '#fff', size: o.size ?? 0.25, src: o.src });
   }
 
   lob(o) {
@@ -362,6 +362,7 @@ export class Combat {
       const s = this.eshots[i];
       s.x += s.vx * dt;
       s.z += s.vz * dt;
+      s.y = Math.max(0.2, s.y + s.vy * dt); // aimed up at a hero on a deck (or down from one)
       s.life -= dt;
       let dead = s.life <= 0 || run.world.solidAt(s.x, s.z, 0, s.y);
       // vertical overlap: jump over shots, but standing on a car doesn't make you safe

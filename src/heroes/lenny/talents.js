@@ -22,11 +22,11 @@ export const LENNY_TREES = [
 
 export const LENNY_TALENTS = [
   // ── Trigger Man ──
-  { id: 'steady_hands', tree: 'trigger', row: 0, col: 0, max: 5, name: 'Steady Hands', icon: '🎯',
+  { id: 'steady_hands', tree: 'trigger', row: 0, col: 0, max: 8, name: 'Steady Hands', icon: '🎯',
     desc: (r) => `Gun abilities deal +${4 * r}% damage.`, apply: (c, r) => c.abil('#gun', 'damage', 'pct', 4 * r) },
   { id: 'quick_draw', tree: 'trigger', row: 0, col: 2, max: 3, name: 'Quick Draw', icon: '⚡',
-    desc: (r) => `Snub-Nose fires ${6 * r}% faster.`, apply: (c, r) => c.abil('pistol', 'cooldown', 'pct', 6 * r) },
-  { id: 'hollow_points', tree: 'trigger', row: 1, col: 0, max: 3, name: 'Hollow Points', icon: '🩸',
+    desc: (r) => `Gun abilities fire ${4 * r}% faster.`, apply: (c, r) => c.abil('#gun', 'cooldown', 'pct', 4 * r) },
+  { id: 'hollow_points', tree: 'trigger', row: 1, col: 0, max: 5, name: 'Hollow Points', icon: '🩸',
     desc: (r) => `+${3 * r}% crit chance.`, apply: (c, r) => c.stat('crit', 0.03 * r) },
   { id: 'extended_mag', tree: 'trigger', row: 1, col: 2, max: 2, name: 'Extended Mag', icon: '📦',
     desc: (r) => `Chicago Typewriter fires +${2 * r} bullets.`, apply: (c, r) => c.abil('tommy', 'count', 'add', 2 * r) },
@@ -65,9 +65,9 @@ export const LENNY_TALENTS = [
     desc: (r) => `Protection Racket: +${20 * r}% coin chance and +${8 * r}% radius.`,
     apply: (c, r) => { c.abil('racket', 'payout', 'pct', 20 * r); c.abil('racket', 'area', 'pct', 8 * r); } },
   { id: 'intimidation', tree: 'rackets', row: 1, col: 0, max: 3, name: 'Intimidation', icon: '😠',
-    desc: (r) => `Make an Example +${10 * r}% area, and terror lasts ${(0.4 * r).toFixed(1)}s longer.`,
-    apply: (c, r) => { c.abil('make_example', 'area', 'pct', 10 * r); c.flagAdd('terrorDur', 0.4 * r); } },
-  { id: 'hush_money', tree: 'rackets', row: 1, col: 2, max: 2, name: 'Hush Money', icon: '🤫',
+    desc: (r) => `Control abilities (Protection Racket, Make an Example, Cement Shoes) +${6 * r}% area, and terror lasts ${(0.4 * r).toFixed(1)}s longer.`,
+    apply: (c, r) => { c.abil('#control', 'area', 'pct', 6 * r); c.flagAdd('terrorDur', 0.4 * r); } },
+  { id: 'hush_money', tree: 'rackets', row: 1, col: 2, max: 3, name: 'Hush Money', icon: '🤫',
     desc: (r) => `When you get hit holding 10+ gold, pay 1 gold and heal back ${25 * r}% of the hit (once per second).`,
     apply: (c, r) => c.link('*', null, 'hurt', (run, ev) => (run.gold >= 10 && ev.dmg > 0 ? 1 : 0), (run, p, ev) => {
       run.gold -= 1;
@@ -78,7 +78,7 @@ export const LENNY_TALENTS = [
     desc: () => 'Make an Example executes its example outright if he is under 30% HP (not bosses or titans).', apply: (c) => c.flag('publicExec', true) },
   { id: 'muscle', tree: 'rackets', row: 2, col: 2, max: 3, name: 'Muscle', icon: '💪',
     desc: (r) => `Thugs shaken down by Protection Racket take +${4 * r}% more damage.`, apply: (c, r) => c.abil('racket', 'vuln', 'add', 0.04 * r) },
-  { id: 'compound_interest', tree: 'rackets', row: 3, col: 1, max: 3, name: 'Compound Interest', icon: '📈',
+  { id: 'compound_interest', tree: 'rackets', row: 3, col: 1, max: 5, name: 'Compound Interest', icon: '📈',
     desc: (r) => `Each buy-in stack gives +${(1.5 * r).toFixed(1)}% more damage (+${(8 + 1.5 * r).toFixed(1)}% per stack, favours +${((8 + 1.5 * r) * 1.5).toFixed(1)}%).`,
     apply: (c, r) => c.flagAdd('buyInDmg', 0.015 * r) },
   { id: 'untouchable_boss', tree: 'rackets', row: 4, col: 1, max: 1, name: 'Untouchable', icon: '🎩', capstone: true,
