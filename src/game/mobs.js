@@ -184,17 +184,43 @@ export class MobManager {
   /** Candidates in range sorted: strongest (tier, then max hp, then closest) or nearest. */
   candidates(x, z, range, mode) {
     const out = [];
+    const p = this.run.player;
+    const fromHero = Math.abs(x - p.x) < 1 && Math.abs(z - p.z) < 1;
     for (const m of this.list) {
       if (m.dead || m.spawnT < 0.5) continue;
       const dx = m.x - x, dz = m.z - z;
+      // range is horizontal: standing on a roof never shortens your reach
       const d2 = dx * dx + dz * dz;
       if (d2 > range * range) continue;
+      // on another level (a deck above, the street below): only thugs the hero can see
+      if (fromHero && Math.abs((m.y ?? 0) - p.y) > 1 && !this.heroSees(m)) continue;
       m._d2 = d2;
       out.push(m);
     }
     if (mode === 'nearest') out.sort((a, b) => a._d2 - b._d2);
     else out.sort((a, b) => MobManager.priority(b) - MobManager.priority(a) || a._d2 - b._d2);
     return out;
+  }
+
+  /**
+   * Line of sight from the hero's chest to a thug's middle: sampled every
+   * 0.6m against walls, decks and ramps (world.solidAt at that height).
+   * Cached per thug for 0.25s; only asked about thugs on another level.
+   */
+  heroSees(m) {
+    const run = this.run, p = run.player;
+    if (m._seeT > run.time) return m._see;
+    const ax = p.x, ay = p.y + 1.1, az = p.z;
+    const bx = m.x, by = (m.y ?? 0) + (m.height ?? 1.8) * 0.5, bz = m.z;
+    const steps = Math.ceil(Math.hypot(bx - ax, by - ay, bz - az) / 0.6);
+    let see = true;
+    for (let i = 1; i < steps; i++) {
+      const k = i / steps;
+      if (run.world.solidAt(ax + (bx - ax) * k, az + (bz - az) * k, 0, ay + (by - ay) * k)) { see = false; break; }
+    }
+    m._see = see;
+    m._seeT = run.time + 0.25;
+    return see;
   }
 
   /**

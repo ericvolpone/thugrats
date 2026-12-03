@@ -46,7 +46,11 @@ cars, dumpsters, crates, benches and slot machines, but it's not a safe spot: th
 up after you (anything up to 1.8 m; small critters a bit less). Buildings and shipping
 containers are too tall to hop. On maps with levels (The Heights) you walk up ramps
 and stairs onto decks and rooftops, walk under decks, and step off any ledge: there
-is no fall damage.
+is no fall damage. Shots are 3D: bullets leave from your height (downward shots from chest height,
+so they clear the edge you stand on), tilt toward the thug they're flying at, only hit
+thugs at their height and stop in walls, decks and ramps. On another level, abilities
+only pick thugs you can actually see, so you never waste shots into the floor. Range
+stays horizontal: being up high never shortens your reach.
 
 **Camera see-through.** Two dithered cutouts keep the fight visible
 (`src/game/seeThrough.js`):

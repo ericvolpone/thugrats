@@ -11,6 +11,14 @@ import { sfx } from '../audio.js';
  * hit-contract marks and hired goons.
  */
 const MAX_B = 500, MAX_E = 300, MAX_L = 60, MAX_O = 40;
+/**
+ * Is shot height y "above the floor" (a constant like 0.7) rather than an
+ * absolute muzzle height, for a shooter standing on a floor at height f?
+ * Floor-relative shot heights are always under 2.5; a muzzle is always above
+ * the shooter's feet. On a low prop (f <= 2.5) the two can only be told apart
+ * by comparing with the feet.
+ */
+const isRel = (y, f) => (f > 2.5 ? y < 2.5 : y < f + 0.3);
 /** Most hits per second an aura / orbit lands on one thug. */
 const AURA_MAX_RATE = 8;
 const _m = new THREE.Matrix4();
@@ -124,15 +132,60 @@ export class Combat {
   }
 
   // ── bullets ──
+  /**
+   * A bullet. Heights: callers pass y as "above the floor" (0.5–0.8) or as an
+   * absolute muzzle height; a low y is lifted onto the floor it's fired from (the
+   * hero's, or the thug's a proc fires from), so shots from a deck start on the
+   * deck. Unless o.vy is given, the bullet tilts toward the middle of the first
+   * thug along its line, so it can shoot down off a roof or up at one. It flies
+   * in 3D: it only hits thugs at its height and dies inside walls and decks.
+   */
   shoot(o) {
     if (this.bullets.length >= MAX_B) return;
     const s = Math.sin(o.angle), c = Math.cos(o.angle);
+    let y = this.shotY(o.x, o.z, o.y ?? 0.7);
+    const speed = o.speed, range = o.range ?? 18;
+    let vy = o.vy ?? this.aimVy(o.x, o.z, y, s, c, range, speed);
+    // shooting down off a deck: leave from chest height (where line of sight is checked
+    // from) so the shot clears the edge you're standing on instead of clipping it
+    const p = this.run.player;
+    if (o.vy == null && vy < 0 && Math.hypot(o.x - p.x, o.z - p.z) < 2.5 && y < p.y + 1.1) {
+      y = p.y + 1.1;
+      vy = this.aimVy(o.x, o.z, y, s, c, range, speed);
+    }
     this.bullets.push({
-      x: o.x, z: o.z, y: o.y ?? 0.7, vx: s * o.speed, vz: c * o.speed, angle: o.angle, left: o.range ?? 18,
+      x: o.x, z: o.z, y, vy, vx: s * speed, vz: c * speed, angle: o.angle, left: range,
       dmg: o.dmg, pierce: o.pierce ?? 0, bounce: o.bounce ?? 0, size: o.size ?? 1, color: o.color ?? '#ffe38a',
-      ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed: o.speed, onHit: o.onHit,
+      ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed, onHit: o.onHit,
     });
-    this.run.fx.muzzle(o.x, o.y ?? 0.7, o.z);
+    this.run.fx.muzzle(o.x, y, o.z);
+  }
+
+  /** Absolute spawn height for a shot at (x, z) with height y (floor-relative if low). */
+  shotY(x, z, y) {
+    const p = this.run.player;
+    if (Math.hypot(x - p.x, z - p.z) < 2.5) return isRel(y, p.y) ? p.y + y : y; // the hero's own shot
+    // a proc fired from a thug: use that thug's floor
+    let floor = null, bd = 1.2;
+    this.run.mobs.each(x, z, 1.2, (m) => { const d = Math.hypot(m.x - x, m.z - z); if (d < bd) { bd = d; floor = m.y ?? 0; } });
+    if (floor == null) floor = this.run.world.groundAt(x, z, p.y + 0.5);
+    return isRel(y, floor) ? floor + y : y;
+  }
+
+  /** Vertical speed that takes a bullet from height y to the middle of the first thug along its line (0 if level). */
+  aimVy(x, z, y, s, c, range, speed) {
+    let best = null, bd = Infinity;
+    this.run.mobs.each(x + s * range * 0.5, z + c * range * 0.5, range * 0.5 + 1, (m) => {
+      if (m.dead) return;
+      const dx = m.x - x, dz = m.z - z, along = dx * s + dz * c;
+      if (along <= 0 || along > range) return;
+      if (Math.abs(dx * c - dz * s) > (m.radius ?? 0.5) + 0.9) return;
+      if (along < bd) { bd = along; best = m; }
+    });
+    if (!best) return 0;
+    const dy = (best.y ?? 0) + (best.height ?? 1.8) * 0.5 - y;
+    if (Math.abs(dy) < 0.6) return 0; // same level: fly flat like always
+    return Math.max(-speed, Math.min(speed, dy / Math.max(0.05, bd / speed)));
   }
 
   enemyShot(o) {
@@ -312,13 +365,18 @@ export class Combat {
       const h = dt / subs;
       b.x += b.vx * h;
       b.z += b.vz * h;
+      b.y += b.vy * h;
       b.left -= b.speed * h;
-      dead = b.left <= 0 || run.world.solidAt(b.x, b.z, 0, b.y);
+      dead = b.left <= 0 || b.y < 0 || run.world.solidAt(b.x, b.z, 0, b.y);
       if (!dead) {
         const r = 0.25 * b.size;
         mobs.each(b.x, b.z, r, (m) => {
           if (dead || b.hit.has(m.id)) return;
+          // only thugs at the bullet's height (a shot along a deck doesn't hit the street below)
+          const mh = m.height ?? 1.8;
+          if (Math.abs(b.y - ((m.y ?? 0) + mh * 0.5)) > mh * 0.5 + 0.6) return;
           b.hit.add(m.id);
+          b.vy = 0; // pierce on at the height it hit
           run.hit(m, b.dmg, b.ability, { knock: b.knock, fromX: b.x - b.vx, fromZ: b.z - b.vz });
           if (b.explode) run.explode(b.x, b.z, b.explode.r, b.dmg * b.explode.dmg, b.ability, { small: true, color: b.explode.color });
           b.onHit?.(m, b);
@@ -335,6 +393,7 @@ export class Combat {
               b.angle = Math.atan2(best.x - b.x, best.z - b.z);
               b.vx = Math.sin(b.angle) * b.speed;
               b.vz = Math.cos(b.angle) * b.speed;
+              b.vy = this.aimVy(b.x, b.z, b.y, Math.sin(b.angle), Math.cos(b.angle), 10, b.speed);
               b.left = 10;
               return;
             }

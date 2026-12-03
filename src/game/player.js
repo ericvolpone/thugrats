@@ -60,7 +60,7 @@ export class Player {
       n.getWorldPosition(_v);
       return { x: _v.x, y: Math.max(0.4, _v.y), z: _v.z };
     }
-    return { x: this.x + Math.sin(this.facing) * 0.5, y: 0.7, z: this.z + Math.cos(this.facing) * 0.5 };
+    return { x: this.x + Math.sin(this.facing) * 0.5, y: this.y + 0.7, z: this.z + Math.cos(this.facing) * 0.5 };
   }
 
   /** move = world-space {x, z} direction (|v| <= 1), jump = pressed this frame. */
