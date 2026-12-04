@@ -139,7 +139,7 @@ export class HomeScreen {
     for (const hh of HEROES) {
       const lv = hh.locked ? '' : `LV ${Save.hero(hh.id).level}${asc(Save.hero(hh.id).asc)}`;
       const b = el('button', `hero-card ${hh.id === this.heroId ? 'sel' : ''} ${hh.locked ? 'locked' : ''}`,
-        `<div class="face">${hh.locked ? '🔒' : hh.icon ?? '👶'}</div><div><div class="nm">${hh.name}</div><div class="tt">${hh.title}${hh.locked ? ' · coming soon' : ''}</div></div><div class="lv">${lv}</div>`);
+        `<div class="face">${hh.locked ? '🔒' : hh.icon ?? '👶'}</div><div><div class="nm">${hh.name}</div><div class="tt">${hh.title}${hh.locked ? ' · coming soon' : ''}</div>${hh.locked ? '' : this.heroProgress(hh)}</div><div class="lv">${lv}</div>`);
       b.onclick = () => { if (!hh.locked) { sfx('click'); this.setHero(hh.id); } };
       roster.appendChild(b);
     }
@@ -190,6 +190,14 @@ export class HomeScreen {
     if (this.tab === 'kit') this.renderKit(body, h);
     if (this.tab === 'rep') this.renderRep(body);
     requestAnimationFrame(() => this.resize(innerWidth / innerHeight));
+  }
+
+  /** "✅ 10/30 · 🧥 16/30": map difficulties cleared and gear pieces found, for a roster card. */
+  heroProgress(h) {
+    const cleared = MAPS.reduce((n, m) => n + Math.max(0, Save.bestClear(h.id, m.id) + 1), 0);
+    const clearMax = MAPS.length * DIFFICULTIES.length;
+    const pieces = h.pieces.filter((p) => Save.gearTier(h.id, p.id) >= 0).length;
+    return `<div class="hp-prog"><span title="Map difficulties cleared">✅ ${cleared}/${clearMax}</span><span title="Gear pieces found">🧥 ${pieces}/${h.pieces.length}</span></div>`;
   }
 
   renderPlay(body, h) {

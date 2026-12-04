@@ -578,3 +578,5 @@ details.kit-ov > summary b { color: var(--gold); }
 /* level-up card for an ability in your planned build */
 .card.planned { border-width: 3px; border-color: #ffe14d; box-shadow: 0 0 18px rgba(255, 225, 77, 0.6), inset 0 0 14px rgba(255, 225, 77, 0.15); }
 .card.planned .tag { background: #ffe14d; color: #1a1205; font-size: 11px; }
+/* roster card: clears and gear found */
+.hero-card .hp-prog { display: flex; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
