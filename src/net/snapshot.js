@@ -30,17 +30,18 @@ export const TABLES = {
   seats: { st: ['hero'], dy: ['x', 'z', 'y', 'facing', 'hp', 'maxHp', 'shield', 'flags', 'revive100', 'res', 'moveFacing'] },
   // band: a deadband per dynamic field (crowded thugs jiggle a few cm and turn a few degrees every frame)
   mobs: { st: ['type', 'tier', 'scale100'], dy: ['x', 'z', 'y', 'facing', 'hp255', 'flags'], band: [3, 3, 3, 4, 0, 0] },
-  pickups: { st: ['kind'], dy: ['x', 'z', 'y', 'v'] },
+  pickups: { st: ['kind'], dy: ['x', 'z', 'y', 'v', 'pull'] }, // pull: seat + 1 it flies to (sent once; the guest flies it)
   tele: { st: ['shape', 'a', 'b', 'angle100', 'delay100', 'color'], dy: ['x', 'z', 'y'] },
   objs: { st: ['cls', 'key', 'seat', 'size'], dy: ['x', 'z', 'angle', 'aux'] },
 };
 const ORDER = ['run', 'seats', 'mobs', 'pickups', 'tele', 'objs'];
 /** Event codes (docs/coop-phase2.md, "Events"). */
-export const EV_CODES = ['n', 'k', 'x', 'r', 'm', 'a', 'B', 'E', 'L', 's', 'u', 't', 'b'];
+export const EV_CODES = ['n', 'k', 'x', 'r', 'm', 'a', 'B', 'E', 'L', 's', 'u', 't', 'b', 'K'];
 /** Cosmetic events beyond this many per snapshot are dropped (a burst of numbers / bullets on a busy wave). */
 const EV_CAP = { n: 40, B: 60, E: 40, r: 20, m: 20, a: 20 };
 /** Seat flags. */
-export const SEAT_F = { dead: 1, downed: 2, moving: 4, grounded: 8, aiming: 16 };
+const NEAR = 8, FAR = 14; // m (on either axis) from the nearest hero: mob update rate full / half / third
+export const SEAT_F = { dead: 1, downed: 2, moving: 4, grounded: 8, aiming: 16, gone: 32 };
 /** Mob flags (tier 1 = elite, 2 = boss, 3 = Crime Titan is the static `tier`). */
 export const MOB_F = { burn: 1, root: 2, slow: 4, dead: 8, fear: 16, windup: 32, flash: 64 };
 /** objs.cls */
@@ -85,17 +86,29 @@ export class SnapshotEncoder {
     out.run = [[0, [], [Math.round(r.time * 10), r.level, Math.round(r.xp), Math.round(r.xpNext), Math.floor(r.gold), r.kills, r.contracts]]];
     out.seats = r.seats.map((s) => {
       const p = s.player;
-      const f = (p.dead ? SEAT_F.dead : 0) | (p.downed ? SEAT_F.downed : 0) | (p.moving ? SEAT_F.moving : 0) | (p.grounded ? SEAT_F.grounded : 0) | (p.aimT > 0 ? SEAT_F.aiming : 0);
+      const f = (p.dead ? SEAT_F.dead : 0) | (p.downed ? SEAT_F.downed : 0) | (p.moving ? SEAT_F.moving : 0) | (p.grounded ? SEAT_F.grounded : 0) | (p.aimT > 0 ? SEAT_F.aiming : 0) | (s.gone ? SEAT_F.gone : 0);
       return [s.index, [this.str(s.hero.id)], [cm(p.x), cm(p.z), cm(p.y), ang8(p.facing), Math.ceil(p.hp), Math.round(s.stats?.maxHp ?? 0), Math.round(p.shield ?? 0), f, Math.round((s.reviveT ?? 0) * 100), Math.round(s.res?.value ?? 0), ang8(p.moveFacing)]];
     });
+    // thugs away from every hero update less often: full rate within NEAR m, half to FAR m, a third beyond (by id)
+    this.hold = new Set();
+    const heroes = r.seats.filter((s) => !s.gone).map((s) => s.player);
     out.mobs = r.mobs.list.map((m) => {
+      let near = Infinity;
+      for (const p of heroes) near = Math.min(near, Math.max(Math.abs(p.x - m.x), Math.abs(p.z - m.z)));
+      if (near > NEAR && (m.id + this.q) % (near > FAR ? 3 : 2)) this.hold.add(m.id);
       const f = (m.burnT > 0 ? MOB_F.burn : 0) | (m.rootT > 0 ? MOB_F.root : 0) | (m.slowT > 0 ? MOB_F.slow : 0) | (m.dead ? MOB_F.dead : 0)
         | (m.fear ? MOB_F.fear : 0) | (m.wind > 0 ? MOB_F.windup : 0) | (m.flash > 0.5 ? MOB_F.flash : 0);
       return [m.id, [this.str(m.typeId), m.tier, Math.round((m.scale ?? 1) * 100)],
         [cm(m.x), cm(m.z), cm(m.y), ang8(m.facing), m.dead ? 0 : Math.max(1, Math.ceil((m.hp / m.maxHp) * 255)), f]];
     });
     const P = r.pickups, pk = [];
-    const put = (o, kind, v = 0) => pk.push([this.idOf(o), [this.str(kind)], [cm(o.x), cm(o.z), cm(o.y), Math.round(v)]]);
+    this.holdP = new Set();
+    const put = (o, kind, v = 0) => {
+      const id = this.idOf(o), to = o.pull ? (o.seat?.index ?? 0) + 1 : 0;
+      if (to && o.netPull === to) this.holdP.add(id); // already told the guest: it flies it itself
+      o.netPull = to;
+      pk.push([id, [this.str(kind)], [cm(o.x), cm(o.z), cm(o.y), Math.round(v), to]]);
+    };
     for (const g of P.gems) put(g, 'gem', g.v);
     for (const c of P.coins) put(c, 'coin', c.v);
     for (const s of P.specials) put(s, s.kind);
@@ -130,7 +143,7 @@ export class SnapshotEncoder {
     return {
       a: s.abilities.map((a) => [a.def.id, a.level]),
       it: Object.entries(s.items).flatMap(([slot, list]) => list.map((i) => [i.def.id, i.tier ?? 0, i.level ?? 1, slot])),
-      rr: s.rerolls, bn: s.banishes, dn: s.downs,
+      rr: s.rerolls, bn: s.banishes, dn: s.downs, sp: Math.round((s.stats?.speed ?? 0) * 100), gd: s.gearDrops.map((g) => g.id),
       ch: c ? { n: this.choiceId(c), k: c.kind, r: c.reason ?? '', b: !!c.banishing, c: this.run.asSeat(s, () => c.cards.map((card) => cardView(this.run, c, card))) } : null,
     };
   }
@@ -152,7 +165,8 @@ export class SnapshotEncoder {
     this.keyNext = false;
     const cur = this.collect();
     const w = new Writer();
-    for (const k of ORDER) encodeTable(w, cur[k], this.last[k], full, TABLES[k].band);
+    this.tbl = {};
+    for (const k of ORDER) { const n0 = w.n; encodeTable(w, cur[k], this.last[k], full, TABLES[k].band, k === 'mobs' ? this.hold : k === 'pickups' ? this.holdP : null); this.tbl[k] = w.n - n0; }
     const msg = { q: this.q++, b: toB64(w.bytes()) };
     if (full) msg.f = 1;
     // slow JSON parts: only what changed (or everything on a key frame)
@@ -179,12 +193,13 @@ export class SnapshotEncoder {
       }
       if (txt.length) msg.e = txt;
     }
-    if (this.newStrs) { msg.s = this.newStrs; this.newStrs = null; }
+    if (full && this.q > 1) { msg.s = Object.fromEntries([...this.strs].map(([s, i]) => [i, s])); this.newStrs = null; } // a guest that lost a snapshot may have missed some
+    else if (this.newStrs) { msg.s = this.newStrs; this.newStrs = null; }
     return msg;
   }
 }
 
-function encodeTable(w, rows, last, full, band = null) {
+function encodeTable(w, rows, last, full, band = null, hold = null) {
   w.uv(full ? 1 : 0);
   if (full) last.clear();
   rows.sort((a, b) => a[0] - b[0]);
@@ -194,6 +209,7 @@ function encodeTable(w, rows, last, full, band = null) {
     seen.add(id);
     const prev = last.get(id);
     if (!prev || prev.st.some((v, i) => v !== st[i])) { fresh.push(row); last.set(id, { st, dy }); continue; }
+    if (hold?.has(id)) continue; // half rate this time: the guest keeps the last value
     let mask = 0;
     for (let i = 0; i < dy.length; i++) {
       if (dy[i] === prev.dy[i]) continue;

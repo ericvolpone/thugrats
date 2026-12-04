@@ -26,6 +26,7 @@ export function setVolume(v) {
 let silenced = false;
 /** Dev smoke runs: no sounds (they read real time and Math.random, which would break seeding). */
 export function silenceSfx(on) { silenced = !!on; }
+export const sfxSilenced = () => silenced;
 
 const ready = () => !silenced && ctx && ctx.state === 'running';
 
@@ -91,7 +92,7 @@ let sfxTap = null;
 export function setSfxTap(fn) { sfxTap = fn; }
 
 export function sfx(name, minGap = 0.03) {
-  sfxTap?.(name);
+  sfxTap?.(name, minGap);
   if (!ready()) return;
   const now = ctx.currentTime;
   if (now - (lastPlay[name] ?? -1) < minGap) return;

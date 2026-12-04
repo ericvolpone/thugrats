@@ -23,11 +23,15 @@ import { Evac } from '../game/evac.js';
 import { createHeroModel, mobGeometry, propGeometry, MATS } from '../assets/models.js';
 import { storeRunLog } from '../game/runlog.js';
 import { Save } from '../save.js';
-import { sfx } from '../audio.js';
+import { sfx, silenceSfx, sfxSilenced } from '../audio.js';
+import { heroXpBonus, repForRun } from '../data/account.js';
 import { TAU } from '../util.js';
 import { SEAT_F, MOB_F } from './snapshot.js';
 
 const DELAY = 0.1; // seconds behind the newest snapshot
+const SNAP_DIST = 2; // prediction off by more than this (m): jump there instead of smoothing
+const SMOOTH = 10; // 1/s: how fast a small prediction correction fades out
+const HIST_MAX = 240; // input frames kept for replay (4 s at 60 fps)
 const SEND_RATE = 30; // input messages per second
 const TELE_SHAPES = ['circle', 'donut', 'cone', 'line'];
 const GEM_COLORS = [[1, '#58c4ff'], [5, '#4fe07a'], [20, '#c06cff'], [80, '#ff9a1f']];
@@ -77,6 +81,8 @@ export class Puppet {
     this.objById = new Map();
     this.pickById = new Map();
     this.shots = []; this.eshots = []; this.lobs = [];
+    this.shotById = new Map();
+    this.flying = new Map(); // pickup id -> {x, z, y, sp}: gems / coins flying to a hero
     this.sendT = 0;
     this.choiceKey = '';
     this.lockUntil = 0;
@@ -85,9 +91,17 @@ export class Puppet {
     this.stats = { frames: 0, events: 0, played: 0, byCode: {}, errors: 0, maxBehind: 0, starved: 0, picks: 0, choices: 0 };
     this.onQuit = null;
     this.ended = false;
+    // client-side prediction of my own hero (see predict / reconcile)
+    this.pred = null; // {x, z}: where my inputs put me; the model is drawn at pred + off
+    this.off = { x: 0, z: 0 };
+    this.hist = []; // [{q, dt, x, z, y}]: my moves since the host's last ack
+    this.jumps = 0;
+    this.speed = 0; // my hero's move speed (seat slow JSON sp)
+    this.predictOn = true; // dev: thugrats.net.predict(false) to feel the difference
+    this.pstats = { corr: 0, sum: 0, max: 0, snaps: 0, over: 0 };
     guest.puppet = this;
     // the run's own end() (pause → Quit) leaves; the host's summary arrives through finish()
-    run.end = () => { if (!run.ended) { run.ended = true; this.onQuit?.(); } };
+    run.end = () => { if (!run.ended) { run.ended = true; if (!this.ended) guest.t.send('quit', {}, guest.hostId); this.onQuit?.(); } }; // the host downs my seat
     run.chestCost = () => this.guest.dec.run?.cc ?? 0;
     for (const s of run.seats) { s.choice = null; s.queue = []; }
     if (guest.end) queueMicrotask(() => this.finish(guest.end));
@@ -105,6 +119,9 @@ export class Puppet {
     });
     if (this.frames.length > 40) this.frames.shift();
     this.stats.frames++;
+    if (msg.c) this.cds = { at: this.clock, c: msg.c };
+    if (msg.d) this.meters = msg.d;
+    this.reconcile(msg.k?.[this.run.localIndex], st.seats.get(this.run.localIndex));
     this.stats.events += events.length;
   }
 
@@ -155,11 +172,15 @@ export class Puppet {
     if (!picking && inp.jump()) g.press('a');
     if (!picking && inp.signature?.()) g.press('y');
     this.sendT += dt;
-    if (this.sendT < 1 / SEND_RATE) return;
-    this.sendT = 0;
     const mv = picking || this.run.paused ? { x: 0, y: 0 } : inp.move();
     const sy = Math.sin(this.run.camYaw), cy = Math.cos(this.run.camYaw);
-    g.input(mv.x * cy - mv.y * sy, -mv.x * sy - mv.y * cy); // world space, as the host expects
+    const wx = mv.x * cy - mv.y * sy, wz = -mv.x * sy - mv.y * cy; // world space, as the host expects
+    // 30/s, or at once when the stick changes (start / stop / turn), so the host hears it a frame sooner
+    const changed = Math.abs(wx - g.wx) + Math.abs(wz - g.wz) > 0.15 || g.cnt[0] !== this.sentA;
+    if (this.sendT < 1 / SEND_RATE && !(changed && this.sendT >= 0.012)) return;
+    this.sendT = 0;
+    this.sentA = g.cnt[0];
+    g.input(wx, wz);
   }
 
   // ── run-wide state, titans, evac ───────────────────────────
@@ -189,7 +210,10 @@ export class Puppet {
       altar.fill.scale.setScalar(Math.max(0.001, t.stand / 1.5));
     });
     if (R.ev && !r.evac) {
-      const ev = r.evac = new Evac(r);
+      const mute = sfxSilenced();
+      silenceSfx(true); // the host's own 'titan' sound arrives as an event
+      let ev;
+      try { ev = r.evac = new Evac(r); } finally { silenceSfx(mute); }
       [ev.x, ev.z] = [R.ev[1] / 100, R.ev[2] / 100];
       for (const o of [ev.pad, ev.fill, ev.beam, ev.heli, ev.sign]) o.position.set(ev.x, o.position.y, ev.z);
     }
@@ -233,20 +257,29 @@ export class Puppet {
       const e = B.seats.get(s.index);
       if (!e) continue;
       const a = A.seats.get(s.index) ?? e, p = s.player, d = e.dy;
-      p.x = lerp(a.dy[0], d[0], k) / 100;
-      p.z = lerp(a.dy[1], d[1], k) / 100;
-      p.y = lerp(a.dy[2], d[2], k) / 100;
-      p.facing = ang(a.dy[3], d[3], k);
-      p.moveFacing = ang(d[10], d[10], 1);
       const f = d[7];
+      const mine = s === this.local && this.predictable(f);
+      if (!mine) {
+        if (s === this.local) this.pred = null;
+        p.x = lerp(a.dy[0], d[0], k) / 100;
+        p.z = lerp(a.dy[1], d[1], k) / 100;
+        p.y = lerp(a.dy[2], d[2], k) / 100;
+        p.facing = ang(a.dy[3], d[3], k);
+        p.moveFacing = ang(d[10], d[10], 1);
+      }
       if (s === this.local && d[4] < p.hp - 0.5 && !p.dead && this.frames.length) { r.ui.hurtFlash?.(); p.hurtT = 1; }
       p.hp = d[4];
       s.stats.maxHp = d[5] || s.stats.maxHp;
       p.shield = d[6];
-      p.moving = !!(f & SEAT_F.moving);
-      p.grounded = !!(f & SEAT_F.grounded);
       if (f & SEAT_F.aiming) p.aimT = Math.max(p.aimT, 0.05);
-      p.ground = p.grounded ? p.y : r.world.groundAt(p.x, p.z, p.y);
+      if (mine) this.predict(dt, s, f & SEAT_F.aiming ? ang(a.dy[3], d[3], k) : null);
+      else {
+        p.moving = !!(f & SEAT_F.moving);
+        p.grounded = !!(f & SEAT_F.grounded);
+        p.ground = p.grounded ? p.y : r.world.groundAt(p.x, p.z, p.y);
+      }
+      const gone = !!(f & SEAT_F.gone);
+      if (gone !== !!s.gone) { s.gone = gone; p.root.visible = p.shadow.visible = !gone; if (p.reviveRing) p.reviveRing.visible = false; }
       const downed = !!(f & SEAT_F.downed);
       if (downed && !p.downed) this.knockDown(s);
       if (!downed && p.downed) this.revive(s);
@@ -262,6 +295,7 @@ export class Puppet {
       p.hurtT = Math.max(0, p.hurtT - dt * 3);
       r.asSeat(s, () => p.pose(dt, p.moving ? 1 : 0));
       this.syncSlow(s);
+      this.syncLive(s);
     }
   }
 
@@ -288,7 +322,90 @@ export class Puppet {
       s.rerolls = S.rr ?? s.rerolls;
       s.banishes = S.bn ?? s.banishes;
       s.downs = S.dn ?? s.downs;
+      if (S.sp) { s.stats.speed = S.sp / 100; if (s === this.local) this.speed = s.stats.speed; }
     });
+  }
+
+  /** Cooldown sweeps (msg.c, ~5/s, counted down here in between), damage meter and item power (msg.d, ~1/s). */
+  syncLive(s) {
+    const c = this.cds?.c?.[s.index];
+    if (c) {
+      const el = this.clock - this.cds.at;
+      s.abilities.forEach((a, i) => { if (c[i]) { a.cdMax = c[i][1] / 10 || a.cdMax; a.cd = Math.max(0, c[i][0] / 10 - el); } });
+    }
+    const m = this.meters?.[s.index];
+    if (m && m !== s.netMeter) {
+      s.netMeter = m;
+      s.dmgBy = { ...m.d };
+      s.overBy = { ...m.o };
+      if (s === this.local) { this.run.dmgBy = s.dmgBy; this.run.overBy = s.overBy; }
+      Object.values(s.items).flat().forEach((it, i) => { if (m.p?.[i] != null) { it.power = m.p[i]; it.net = false; } });
+    }
+  }
+
+  // ── client-side prediction (my hero) ──────────────────────
+  /** Predict while I'm up and walking (not downed, dead, gone or boarding the chopper). */
+  predictable(f) {
+    return this.predictOn && !(f & (SEAT_F.dead | SEAT_F.downed | SEAT_F.gone)) && !this.run.evacuating && !this.ended && this.speed > 0;
+  }
+
+  /**
+   * Move my hero now with the move I last sent (exactly what the host applies), through the same
+   * Player.move (world solids, ramps, decks, jump). The host's later word comes in reconcile().
+   */
+  predict(dt, s, aimFacing) {
+    const p = s.player, g = this.guest, r = this.run;
+    if (!this.pred) {
+      const e = this.guest.dec.state.seats.get(s.index);
+      this.pred = { x: e.dy[0] / 100, z: e.dy[1] / 100 };
+      p.y = e.dy[2] / 100; p.vy = 0;
+      this.off = { x: 0, z: 0 };
+      this.hist = [];
+      this.jumps = g.cnt[0];
+    }
+    const w = { x: g.wx, z: g.wz };
+    const jump = g.cnt[0] > this.jumps;
+    this.jumps = g.cnt[0];
+    if (r.seats.length > 1) r.tether(s, w); // the host damps it too
+    this.hist.push({ q: g.q - 1, dt, x: w.x, z: w.z, y: p.y });
+    if (this.hist.length > HIST_MAX) this.hist.shift();
+    p.x = this.pred.x; p.z = this.pred.z;
+    const aimT = p.aimT;
+    p.aimT = 0;
+    s.stats.speed = this.speed;
+    r.asSeat(s, () => p.move(dt, w, jump, !this.headless));
+    p.aimT = aimT;
+    if (aimFacing != null) p.facing = aimFacing; // shooting: face where the host aims
+    this.pred.x = p.x; this.pred.z = p.z;
+    const fade = Math.exp(-SMOOTH * dt);
+    this.off.x *= fade; this.off.z *= fade;
+    p.x += this.off.x; p.z += this.off.z; // drawn (and followed by the camera) here
+  }
+
+  /**
+   * A snapshot with the host's ack [q, ms] for my input: start again from where the host had my
+   * hero, replay what the host hasn't applied yet, and fade the difference out (or jump if far off).
+   */
+  reconcile(ack, e) {
+    if (!this.pred || !Array.isArray(ack) || !e) return;
+    const [aq, ams] = ack, H = this.hist;
+    while (H.length && H[0].q < aq) H.shift();
+    const o = { x: e.dy[0] / 100, z: e.dy[1] / 100 }, p = this.local.player, W = this.run.world, sp = this.speed;
+    let skip = Math.max(0, ams / 1000); // the host has applied input aq for this long already
+    for (const h of H) {
+      let dt = h.dt;
+      if (h.q === aq && skip > 0) { const cut = Math.min(dt, skip); skip -= cut; dt -= cut; if (dt <= 0) continue; }
+      if (Math.hypot(h.x, h.z) > 0.05) { o.x += h.x * sp * dt; o.z += h.z * sp * dt; }
+      W.collide(o, p.radius, h.y);
+    }
+    const dx = this.pred.x + this.off.x - o.x, dz = this.pred.z + this.off.z - o.z, err = Math.hypot(dx, dz);
+    const ps = this.pstats;
+    ps.corr++; ps.sum += err; ps.max = Math.max(ps.max, err);
+    if (err > 0.5) ps.over++;
+    this.pred.x = o.x; this.pred.z = o.z;
+    if (err > SNAP_DIST) { this.off = { x: 0, z: 0 }; ps.snaps++; } else this.off = { x: dx, z: dz };
+    const hy = e.dy[2] / 100;
+    if (Math.abs(p.y - hy) > SNAP_DIST || ((e.dy[7] & SEAT_F.grounded) && p.grounded && Math.abs(p.y - hy) > 0.3)) { p.y = hy; p.vy = 0; }
   }
 
   knockDown(s) {
@@ -383,7 +500,21 @@ export class Puppet {
     const t = this.pt, cost = r.chestCost();
     for (const [id, e] of B.pickups) {
       const a = A.pickups.get(id) ?? e, d = e.dy, kind = dec.str(e.st[0]);
-      const x = lerp(a.dy[0], d[0], k) / 100, z = lerp(a.dy[1], d[1], k) / 100, y = lerp(a.dy[2], d[2], k) / 100;
+      let x = lerp(a.dy[0], d[0], k) / 100, z = lerp(a.dy[1], d[1], k) / 100, y = lerp(a.dy[2], d[2], k) / 100;
+      if (d[4] && (kind === 'gem' || kind === 'coin')) {
+        // flying to a hero: the host said so once; move it here the way Pickups.update does
+        let f = this.flying.get(id);
+        if (!f) this.flying.set(id, f = { x, z, y, sp: 0 });
+        f.seen = t;
+        const q = r.seats[d[4] - 1]?.player;
+        if (q) {
+          const dx = q.x - f.x, dz = q.z - f.z, dd = Math.hypot(dx, dz);
+          f.sp = Math.min(40, f.sp + dt * 45);
+          const kk = Math.min(1, (f.sp * dt) / Math.max(0.01, dd));
+          f.x += dx * kk; f.z += dz * kk; f.y += (q.y - f.y) * kk;
+        }
+        ({ x, z, y } = f);
+      }
       if (kind === 'gem') { gems.push({ x, y, z, v: d[3], t: t + id }); continue; }
       if (kind === 'coin') { coins.push({ x, y, z, v: d[3], t: t + id }); continue; }
       let o = this.pickById.get(id);
@@ -402,6 +533,7 @@ export class Puppet {
         o.mesh.rotation.y = t * 1.5;
       }
     }
+    for (const [id, f] of this.flying) if (f.seen !== t) this.flying.delete(id);
     P.gems = gems; P.coins = coins; // the minimap and HUD read these
     let n = 0;
     for (const g of gems) {
@@ -558,7 +690,11 @@ export class Puppet {
         case 'a': fx.arc(dm(e[1]), dm(e[2]), e[3] / 100, dm(e[4]), e[5] / 100, S(e[6]) || undefined, e[7] / 100); break;
         case 'B': {
           const [x, y, z, vx, vy, vz, range, size, col, seat] = e.slice(1);
-          if (this.shots.length < 500) this.shots.push({ x: dm(x), y: dm(y), z: dm(z), vx: dm(vx), vy: dm(vy), vz: dm(vz), left: dm(range), size: size / 100, color: S(col) || '#ffd23f', angle: Math.atan2(vx, vz) });
+          if (this.shots.length < 500) {
+            const b = { x: dm(x), y: dm(y), z: dm(z), vx: dm(vx), vy: dm(vy), vz: dm(vz), left: dm(range), size: size / 100, color: S(col) || '#ffd23f', angle: Math.atan2(vx, vz), id: e[11], trav: 0, stop: Infinity };
+            this.shots.push(b);
+            if (b.id != null) this.shotById.set(b.id, b);
+          }
           const p = r.seats[seat]?.player;
           if (p) { p.recoil = 1; p.aimT = Math.max(p.aimT, 0.35); }
           break;
@@ -573,7 +709,8 @@ export class Puppet {
           if (this.lobs.length < 60) this.lobs.push({ x0: dm(x0), z0: dm(z0), tx: dm(tx), tz: dm(tz), dur: Math.max(0.05, dur / 100), h: dm(h), kind: S(kind), color: S(col) || '#888', small: !!small, t: 0 });
           break;
         }
-        case 's': if (!this.headless) sfx(S(e[1])); break;
+        case 's': if (!this.headless) sfx(S(e[1]), 0); break; // the host already spaced them out
+        case 'K': { const b = this.shotById.get(e[1]); if (b) b.stop = dm(e[2]); break; }
         case 'u': { const p = this.local.player; fx.ring(p.x, p.z, 2.5, '#ffd23f', 0.6); break; }
         case 't': r.ui.toast?.(e[1]); break;
         case 'b': r.ui.banner?.(e[1], e[2], !!e[3]); break;
@@ -592,8 +729,8 @@ export class Puppet {
     let n = 0;
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const b = this.shots[i], sp = Math.hypot(b.vx, b.vy, b.vz);
-      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.left -= sp * dt;
-      if (b.left <= 0 || b.y < -1) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop(); continue; }
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.left -= sp * dt; b.trav += sp * dt;
+      if (b.left <= 0 || b.y < -1 || b.trav >= b.stop) { if (this.shotById.get(b.id) === b) this.shotById.delete(b.id); this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop(); continue; }
       _e.set(0, b.angle, 0);
       _q.setFromEuler(_e);
       _m.compose(_v.set(b.x, b.y, b.z), _q, _s.set(b.size, b.size, b.size * (b.size > 1.5 ? 1.6 : 1)));
@@ -692,6 +829,45 @@ export class Puppet {
       if (d.log && this.storeLog && !this.saveProfile) storeRunLog(d.log);
     } catch (e) { console.warn('[net] guest: could not save the run', e); } finally { restore?.(); }
     this.saved = { heroId, xp: me?.heroXp, rep: me?.rep, gear: me?.gear, log: !!d.log };
+    this.showEnd(d);
+  }
+
+  /**
+   * The host left mid-run: pay my hero what the run has earned so far, worked out here with the
+   * host's own formula (Run.endCoop) from the last snapshot: kills, time, bosses, titans, clear,
+   * plus any gear the titans dropped for me (seat slow JSON gd). Rep as for a quit run.
+   */
+  hostLeft() {
+    if (this.ended) return;
+    this.ended = true;
+    const r = this.run, s = this.local, heroId = s.hero.id, S = this.guest.dec.seat[s.index] ?? {};
+    r.ended = true;
+    this.local.choice = null;
+    r.ui.hideChoice?.();
+    r.ui.banner?.('📡 Host left', 'The run is over. Your rewards so far are saved.', true);
+    const victory = this.guest.dec.run?.cl != null, mins = r.time / 60, d = r.diff;
+    const restore = this.saveProfile ? Save.sandbox(this.saveProfile) : null;
+    let me = null;
+    try {
+      const heroXp = Math.round((r.kills * 0.5 + mins * 25 + r.bossKills * 60 + r.titanKills * 150 + (victory ? 300 : 0)) * d.heroXp * (1 + heroXpBonus(Save.acct('hero_training'))));
+      const before = Save.hero(heroId).level;
+      const levels = Save.addHeroXp(heroId, heroXp);
+      Save.recordRun(heroId, r.kills);
+      for (const id of S.gd ?? []) Save.unlockGear(heroId, id);
+      const rep = Math.round(repForRun({ minutes: mins, bossKills: r.bossKills, titanKills: r.titanKills, victory, diffIndex: r.diffIndex }));
+      Save.addRep(rep);
+      me = { seat: s.index, hero: heroId, heroXp, levels, before, after: before + levels, gear: S.gd ?? [], rep, dmgBy: s.dmgBy, overBy: s.overBy, downs: s.downs, revives: s.revives, down: !!s.player.dead };
+    } catch (e) { console.warn('[net] guest: could not save the run', e); } finally { restore?.(); }
+    this.saved = { heroId, xp: me?.heroXp, rep: me?.rep, gear: me?.gear, log: false, hostLeft: true };
+    this.showEnd({
+      victory, outcome: 'hostLeft', evac: false, overtime: 0, time: r.time, kills: r.kills, level: r.level, gold: r.gold, titanKills: r.titanKills,
+      me: s.index, seats: me ? [me] : [],
+    });
+  }
+
+  /** The co-op end screen from a summary (the host's `end`, or hostLeft's own). */
+  showEnd(d) {
+    const r = this.run, heroId = this.local.hero.id;
     this.onSaved?.(heroId); // main.js: re-send my profile to the lobby, so the host's next run has my new level / gear
     const gearOf = (hero, ids) => ids.map((id) => {
       for (const set of hero.sets ?? []) { const piece = set.pieceList.find((p) => p.id === id); if (piece) return { piece, set }; }
@@ -701,7 +877,7 @@ export class Puppet {
       const hero = heroById(st.hero);
       return { ...st, hero, gear: gearOf(hero, st.gear), dev: false };
     });
-    const mine = seats.find((st) => st.seat === d.me) ?? seats[0];
+    const mine = seats.find((st) => st.seat === d.me) ?? seats[0] ?? {};
     r.titanKills = d.titanKills ?? r.titanKills;
     r.result = {
       victory: d.victory, outcome: d.outcome, evac: d.evac, overtime: d.overtime, time: d.time, kills: d.kills, level: d.level, gold: d.gold,

@@ -65,6 +65,11 @@ export class Player {
 
   /** move = world-space {x, z} direction (|v| <= 1), jump = pressed this frame. */
   update(dt, move, jump = false) {
+    this.pose(dt, this.move(dt, move, jump));
+  }
+
+  /** Walk, jump / fall, turn: everything in update() but the model (online guests predict their own hero with it). Returns the stick magnitude. */
+  move(dt, move, jump = false, fx = true) {
     const run = this.run;
     const sp = run.stats.speed;
     const mag = Math.hypot(move.x, move.z);
@@ -79,7 +84,7 @@ export class Player {
     if (jump && this.grounded && !this.dead) {
       this.vy = JUMP_V;
       this.grounded = false;
-      run.fx.burst(this.x, this.y + 0.1, this.z, '#d8d2c8', 5, 2, 0.3, 0.7);
+      if (fx) run.fx.burst(this.x, this.y + 0.1, this.z, '#d8d2c8', 5, 2, 0.3, 0.7);
     }
     const wasGrounded = this.grounded;
     this.vy -= GRAVITY * dt;
@@ -90,7 +95,7 @@ export class Player {
     this.ground = run.world.groundAt(this.x, this.z, this.y);
     if (this.y <= this.ground || (wasGrounded && this.vy <= 0 && this.y - this.ground < 0.5)) {
       // land (no fall damage, ever), or stick to the floor walking down a ramp
-      if (!wasGrounded && this.vy < -6) run.fx.burst(this.x, this.ground + 0.1, this.z, '#d8d2c8', 6, 2.5, 0.3, 0.7);
+      if (fx && !wasGrounded && this.vy < -6) run.fx.burst(this.x, this.ground + 0.1, this.z, '#d8d2c8', 6, 2.5, 0.3, 0.7);
       this.y = this.ground;
       this.vy = 0;
       this.grounded = true;
@@ -105,7 +110,7 @@ export class Player {
     else if (this.moving) target = Math.atan2(move.x, move.z);
     if (this.moving) this.moveFacing = Math.atan2(move.x, move.z);
     this.facing = dampAngle(this.facing, target, this.aimT > 0 ? 22 : 12, dt);
-    this.pose(dt, mag);
+    return mag;
   }
 
   /** Place the model, animate it, move the shadow / pickup ring, puff the cigar. Online guests call this alone (net/puppet.js). */

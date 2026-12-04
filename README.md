@@ -81,6 +81,19 @@ Low cover next to you stays solid.
 - **Scaling:** with n heroes, thugs have ×(1 + 0.6·(n−1)) HP and spawn ×(1 + 0.35·(n−1)) as fast.
 - **Camera:** frames every hero and zooms out as you spread (up to ×1.6). Past ~15 m apart, walking further from the group gets harder and stops at ~19 m, so nobody leaves the screen. The see-through cutout stays on player 1.
 
+## Online co-op (2–4 players, over the internet)
+
+No server and no accounts: browsers connect directly (WebRTC). Each friend plays on their own computer.
+
+- **Host:** on the hideout's **Play** tab, pick your hero and press **🌐 Host online**. You get a **room code** (5 letters, e.g. `JTTHP`): send it to your friends (**Copy code** helps). When everyone shows up in the player list, click a map's difficulty to start.
+- **Join:** pick your hero, press **🔑 Join**, type the code and press Enter. Upper or lower case and dashes are fine. You wait in the lobby until the host starts.
+- **Each player brings their own hero:** your hero, talents, gear and planned build come from your own save. Two players can't take the same hero. At the end each player's own save gets their hero XP, run log, gear drops and Rep.
+- **The host's unlocks pick the map:** the host chooses the map and difficulty from the maps the host's hero has unlocked.
+- **Playing:** everything from couch co-op applies (shared XP, simultaneous picks, revives, scaling, tether). Your own hero moves the moment you press a key; teammates and thugs are drawn about 0.1 s behind the host. The menu doesn't pause an online game.
+- **Disconnects:** if a guest drops or quits mid-run, their hero goes down. After 20 s it leaves the run and the thugs scale down to the players left. If the host leaves, every guest sees **Host left** and keeps the rewards earned so far (hero XP, Rep, gear drops). Rejoining a run in progress isn't supported yet: wait in the lobby for the next run.
+- **Strict networks:** about 1 connection in 10 can't be made without a relay server, e.g. some office, school or mobile networks. The join tries twice, then says **couldn't connect**. If that happens, try another network (a phone hotspot often works).
+- Dev: `thugrats.smoke({net: true})` (add `lag: true` for 120 ± 30 ms and 2% loss) and `thugrats.netTest()` test it all in one page; `thugrats.net.*` has the lobby helpers.
+
 ## The loop
 
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**

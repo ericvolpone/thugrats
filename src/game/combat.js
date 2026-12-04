@@ -407,7 +407,7 @@ export class Combat {
         });
       }
       }
-      if (dead) { this.bullets[i] = this.bullets[this.bullets.length - 1]; this.bullets.pop(); continue; }
+      if (dead) { if (b.nid != null) run.net?.shotEnd(b); this.bullets[i] = this.bullets[this.bullets.length - 1]; this.bullets.pop(); continue; }
       _e.set(0, b.angle, 0);
       _q.setFromEuler(_e);
       _m.compose(_v.set(b.x, b.y, b.z), _q, _s.set(b.size, b.size, b.size * (b.size > 1.5 ? 1.6 : 1)));

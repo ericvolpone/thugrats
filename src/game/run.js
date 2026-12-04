@@ -347,7 +347,7 @@ export class Run {
 
   /** Co-op scaling by seat count (×1 solo): thug HP and spawn rate. */
   coopScale() {
-    const n = this.seats.length;
+    const n = this.seats.length - this.seats.filter((s) => s.gone).length; // online: a dropped guest's seat stops counting
     if (n <= 1) return { hp: 1, spawn: 1 };
     return { hp: 1 + COOP_HP_PER_SEAT * (n - 1), spawn: 1 + COOP_SPAWN_PER_SEAT * (n - 1) };
   }
@@ -679,7 +679,8 @@ export class Run {
   tether(seat, w) {
     const p = seat.player;
     let cx = 0, cz = 0, n = 0;
-    for (const o of this.seats) if (o !== seat) { cx += o.player.x; cz += o.player.z; n++; }
+    for (const o of this.seats) if (o !== seat && !o.gone) { cx += o.player.x; cz += o.player.z; n++; }
+    if (!n) return;
     const dx = p.x - cx / n, dz = p.z - cz / n, d = Math.hypot(dx, dz);
     if (d <= TETHER_SOFT) return;
     const ux = dx / d, uz = dz / d, along = w.x * ux + w.z * uz;
@@ -693,7 +694,7 @@ export class Run {
     for (const s of this.seats) {
       const p = s.player;
       if (p.invulnT > 0) p.invulnT -= dt;
-      if (!p.downed) continue;
+      if (!p.downed || s.left != null) continue; // online: a dropped guest can't be picked up
       const helper = this.seats.find((o) => o !== s && !o.player.dead
         && Math.hypot(o.player.x - p.x, o.player.z - p.z) < REVIVE_RANGE && Math.abs(o.player.y - p.y) < 2);
       s.reviveT = helper ? s.reviveT + dt : Math.max(0, s.reviveT - dt * 0.5);
@@ -819,7 +820,7 @@ export class Run {
   openSeatChoices() {
     let opened = false;
     for (const s of this.seats) {
-      if (s.choice || !s.queue.length || (s.player.dead && !s.player.downed)) continue;
+      if (s.choice || !s.queue.length || (s.player.dead && !s.player.downed) || s.left != null) continue; // (online: a dropped guest picks nothing)
       this.asSeat(s, () => {
         const q = this.queue.shift();
         this.choice = { ...q, cards: this.offersFor(q), lockUntil: performance.now() + PICK_LOCK_MS };
@@ -1182,7 +1183,7 @@ export class Run {
     const p = this.localSeat.player; // solo: the hero; co-op: frame every hero (downed ones too: someone has to get them up)
     let fx = p.x, fz = p.z, fy = p.ground + Math.max(0, p.y - p.ground) * 0.3, zoom = 1;
     if (this.seats.length > 1 && !this.puppet) { // an online guest follows its own hero
-      const ps = this.seats.map((s) => s.player);
+      const ps = this.seats.filter((s) => !s.gone).map((s) => s.player);
       fx = ps.reduce((a, q) => a + q.x, 0) / ps.length;
       fz = ps.reduce((a, q) => a + q.z, 0) / ps.length;
       fy = ps.reduce((a, q) => a + q.ground, 0) / ps.length;

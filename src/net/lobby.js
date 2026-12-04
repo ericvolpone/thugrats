@@ -80,7 +80,10 @@ export class Lobby {
 
   async connect(transport) {
     const mk = transport ?? (async (code) => (await import('./transport.js')).trystero(code));
+    this.mk = mk;
     this.t = await mk(this.code);
+    // a guest whose WebRTC handshake failed (seen once on a fresh browser) tries the whole join once more
+    this.t.onError = (e) => { if (this.role === 'guest' && /peer-connect-failed/.test(e?.code ?? e?.message ?? '')) this.retry(); };
     this.selfId = this.t.id;
     const on = (type, fn) => this.offs.push(this.t.on(type, fn));
     if (this.role === 'host') {
@@ -109,7 +112,7 @@ export class Lobby {
         (id) => this.t.send('hello', this.hello(), id), // everyone here hears it; only the host answers
         (id) => { if (id === this.hostId) this.hostGone(); },
       ));
-      const to = setTimeout(() => { if (this.status === 'searching') { this.status = 'notFound'; this.error = 'No lobby with that code (or the connection was blocked).'; this.changed(); } }, FIND_HOST_MS);
+      const to = setTimeout(() => { if (this.status === 'searching' && !this.retried) this.retry(); else if (this.status === 'searching') { this.status = 'notFound'; this.error = 'No lobby with that code (or the connection was blocked).'; this.changed(); } }, this.retried ? FIND_HOST_MS : FIND_HOST_MS / 2);
       this.timers.push(() => clearTimeout(to));
     }
     // closing the tab: say bye so the others don't wait out the ~12 s WebRTC timeout
@@ -119,6 +122,17 @@ export class Lobby {
       this.timers.push(() => removeEventListener('pagehide', bye));
     }
     this.changed();
+  }
+
+  /** Guest: leave the room and join it again, once (a failed handshake, or no host found in time). */
+  async retry() {
+    if (this.retried || this.role !== 'guest' || this.status !== 'searching') return;
+    this.retried = true;
+    console.log('[net] lobby: no luck reaching the host, trying the join once more');
+    this.offs.splice(0).forEach((f) => f());
+    this.timers.splice(0).forEach((f) => f());
+    try { this.t.close(); } catch { /* already gone */ }
+    await this.connect(this.mk);
   }
 
   hello() { return { heroId: this.heroId, profile: this.profile, name: peerName(this.heroId) }; }

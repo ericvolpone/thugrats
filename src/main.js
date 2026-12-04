@@ -189,6 +189,7 @@ window.thugrats = {
     bw: () => run?.net?.bandwidth() ?? null,              // host: bytes per second per guest
     end: (outcome = 'quit') => { if (run?.net) run.end(outcome); return run?.result ?? null; }, // host: end the online run now (every guest gets its summary)
     puppet: () => run?.puppet ?? null,                    // guest: the puppet run's Puppet (stats, frames)
+    predict: (on = true) => { if (run?.puppet) run.puppet.predictOn = !!on; return run?.puppet?.pstats ?? 'not a guest'; }, // guest: prediction on / off (compare the feel)
     fakeInput: (on = true) => (home.netGuest ? (home.netGuest.fakeInput(on), on) : 'not a guest'), // guest: walk in a circle
   },
   netTest: (opts) => import('./net/netTest.js').then((m) => m.netTest(opts)), // lobby over the in-memory loopback

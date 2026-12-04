@@ -217,6 +217,8 @@ export class Hud {
     const on = force ?? !r.paused;
     r.paused = on;
     this.$('pause').classList.toggle('hidden', !on);
+    const h2 = this.$('pause').querySelector('h2');
+    if (h2) h2.textContent = r.puppet ? 'Menu: online, the game keeps running!' : 'Paused';
     this.highlight([]);
     if (on) this.$('pause-build').innerHTML = r.asSeat(r.localSeat, () => this.buildHtml(r));
     this.syncSigSetting();
@@ -940,6 +942,7 @@ export class Hud {
     panel.innerHTML = `
       <div class="end-head ${res.victory ? '' : 'lose'}"><h2>${res.evac ? 'Got Out Clean!' : res.victory ? 'Map Cleared!' : 'Busted!'}</h2>
       <p style="color:var(--muted);margin:0">${res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
+      ${res.outcome === 'hostLeft' ? '<p style="margin:4px 0 0">📡 The host left, so the run ended here. Your rewards so far are saved.</p>' : ''}
       ${res.victory ? `<p style="margin:4px 0 0">${res.evac ? `🚁 Evacuated after ${fmtTime(res.overtime)} of overtime — <b style="color:var(--gold)">+25% hero XP & Rep</b>` : res.outcome === 'died' ? `💀 Lasted ${fmtTime(res.overtime)} after the clear, but missed the chopper (no evac bonus)` : 'Left without the chopper (no evac bonus)'}</p>` : ''}</div>
       <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${run.titanKills}/${run.titans.length}<span>titans</span></div></div>
       ${res.seats ? '' : `<div class="reward">⭐ +${res.heroXp} hero XP${lvl}</div>`}

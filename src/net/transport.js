@@ -65,7 +65,7 @@ export async function trystero(roomId, { appId = APP_ID } = {}) {
   msg.onMessage((m, ctx) => { if (m && typeof m.t === 'string') deliver(m.t, m.d, ctx.peerId); });
   room.onPeerJoin(({ peerId }) => join(peerId));
   room.onPeerLeave(({ peerId }) => leave(peerId));
-  room.onError?.((e) => console.warn('[net] trystero', e?.code ?? e, e?.message ?? '', e));
+  room.onError?.((e) => { console.warn('[net] trystero', e?.code ?? e, e?.message ?? '', e); t.onError?.(e); });
   t.id = (await room.getSelf()).peerId;
   t.kind = 'trystero';
   t.send = (type, data, to) => {

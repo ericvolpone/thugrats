@@ -354,9 +354,14 @@ export class HomeScreen {
       // guest: listen for the host's begin / snapshots from the start (session 3 turns them into a puppet run)
       if (L.role === 'guest') {
         import('../net/guest.js').then(({ NetGuest }) => {
-          if (this.lobby !== L) return;
-          const g = this.netGuest = new NetGuest(L.t);
-          g.onBegin = () => { if (this.netGuest === g) this.onNetBegin?.(g); };
+          const mk = () => {
+            if (this.lobby !== L || this.netGuest?.t === L.t) return;
+            this.netGuest?.close();
+            const g = this.netGuest = new NetGuest(L.t);
+            g.onBegin = () => { if (this.netGuest === g) this.onNetBegin?.(g); };
+          };
+          mk();
+          L.onChange(mk); // the lobby retried the join on a new transport
         });
       }
     } catch (e) {

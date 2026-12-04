@@ -349,3 +349,79 @@ On the stress run the binary tables are about 75% of the bytes and the events ab
 - Disconnects (guest quits mid-run → seat down/removed; host leaves → rewards so far).
 - 4-player HUD polish: the meter needs per-seat `dmgBy` in the slow JSON at about 1/s.
 - Rate/LOD tuning if needed. README "Online co-op".
+
+### Session 4: feel and robustness (branch `claude/online-4-090f5a`)
+**Built**
+- **Client-side prediction (`puppet.js` `predict` / `reconcile`).**
+  - The guest moves its own hero every frame through `Player.move`, the same code as the host. `Player.update` is now `pose(dt, move(...))`, with no behaviour change. `move` does walking, world solids, ramps, decks, jumping, gravity, turning and the co-op tether.
+  - The guest predicts with the exact move it last sent. `NetGuest.input` keeps the quantised `wx/wz`, and a jump press is applied locally at once.
+  - It keeps a history of `{q, dt, move, y}`. The host echoes `msg.k = per seat [last input q applied, ms it has been applied]`.
+  - On each snapshot the guest restarts from the host's x/z, skips the part of input `q` the host has already applied, and replays the rest through `world.collide`. The difference fades out at 10/s, or snaps past 2 m. Vertical is local; y snaps only if it's off by more than 2 m, or by 0.3 m while both are grounded.
+  - Prediction is off while downed, dead, gone or evacuating: the seat then interpolates like before. Teammates and mobs are still interpolated 100 ms behind.
+  - Input goes out at 30/s, or at once when the stick or jump changes.
+  - The move speed comes from seat slow JSON `sp`.
+  - Dev: `thugrats.net.predict(false)` turns it off, to compare.
+- **Reliability.**
+  - Trystero's data channels are reliable and ordered, so on a real connection nothing is lost. The loopback's `loss` is a stress test.
+  - Messages that must arrive are still confirmed:
+    - `begin` is re-sent every 1 s until the guest's first `in` (the guest acks with `in [-1…]`);
+    - `end` is re-sent until the guest answers `endok`;
+    - picks were already re-sent after 600 ms while the same `n` is still open (session 3).
+  - The guest drops duplicate `begin`s (same seed) and `end`s (same time).
+  - A lost snapshot breaks the delta stream, so the guest asks for a key frame, and asks again every 8 snapshots in case that ask was lost.
+  - **Key frames now carry every interned string.** Before this, a lost snapshot could lose a mob type for good.
+- **Disconnects.**
+  - **Guest drops** (`onPeer` leave, `bye` on tab close, or `quit` from its pause menu): `NetHost.dropped` sets `seat.left`, removes the input, knocks the hero down (no revive), and clears its open cards so nobody waits on them. The host gets a "📡 X lost connection" toast.
+  - After 20 s, `removeSeat` sets `seat.gone`: the hero is hidden and dead, and no longer counts for `coopScale`, the tether centre or the camera framing. Its flag `SEAT_F.gone` (32) hides it on guests. `openSeatChoices` skips dropped seats, and the run carries on.
+  - **Host leaves** (`onPeer` leave or `bye`): `Puppet.hostLeft` shows a "📡 Host left" banner, then pays my hero what the run earned so far, with the host's own `endCoop` formula, from the last snapshot (kills, time, bosses, titans, cleared) and my save's hero training. It counts the run, unlocks the titan gear dropped for me (`gd` in seat slow JSON) and adds quit-run Rep. Then it shows the co-op end screen with a "The host left…" line. There is no run log in this case.
+  - **Join retry:** on `peer-connect-failed` (`t.onError`), or when no host answers in 10 s, `Lobby.retry` leaves the room and joins once more. It says `notFound` only 20 s after the retry. `home.js` rebuilds the NetGuest on the new transport.
+  - The guest's pause menu is titled "Menu: online, the game keeps running!"
+- **Visual gaps closed.**
+  - The damage meter and overkill per seat, plus item power (`msg.d`, about 1/s). Item readouts and the pause build now show numbers.
+  - Cooldown sweeps (`msg.c`, about 5/s, counted down locally in between).
+  - Bullets stop on hit: `B` carries a bullet id. When a bullet dies early, the host sends `K id distance(dm)` (new code, appended to `EV_CODES`), and the guest's copy stops after that distance. Only for bullets that were actually sent (the 60/snapshot cap).
+  - Sounds: the host's sfx tap passes `minGap` and spaces out its `s` events by it. The guest plays them with no extra gap. The evac's own `titan` sound is muted on the guest, since the host's arrives as an event. `fx.explosion` never played a sound, so I found no separate double-explosion sound.
+- **Bandwidth levers** (needed: the extra ack traffic moves the loopback's jitter RNG, so the seeded stress run now takes a heavier path, up to 303 mobs, where 158 before).
+  - **Flying gems and coins:** the pickup row gains `pull` (seat + 1). It is sent once; after that the host holds the row and the guest flies it with `Pickups.update`'s rule. A magnet used to cost 17 KB in one second, now 0.4 KB.
+  - **Mob rate by distance:** full rate within 8 m (on either axis) of the nearest hero, half rate to 14 m, a third beyond (by id).
+  - The host logs `peakParts`: the bytes per message part and per binary table in the peak second.
+
+**Tests**
+- `thugrats.smoke({net: true})`: **all 3 pass.**
+
+  | run | KB/s | peak | peak mobs | reconciles | mean / max correction | over 50 cm | snaps |
+  |---|---|---|---|---|---|---|---|
+  | Lenny + Babyface | 4.3 | 9.5 | 97 | 2697 | 0.10 / 1.16 m | 1.3% | 0 |
+  | 4p Docks, guest 3 drops at 100 s | 5.9 | 9.6 | 63 | 2246 | 0.10 / 0.98 m | 1.6% | 0 |
+  | 4p Casino Inferno | 16.9 | 27.3 | 253 | 2696 | 0.08 / 0.91 m | 1.0% | 0 |
+
+  - On the Docks run, the dropped seat is downed, then gone, hidden, and the scaling equals 3 seats. The run kept going (147 of 150 s).
+  - The predicted hero is about 0.4 m from the host's *live* position on average. That is expected, because it runs one-way-latency ahead.
+- `thugrats.smoke({net: true, lag: true})`, at 120 ± 30 ms with 2% of all messages lost: **all 3 pass.**
+  - 4.8 / 8.0 / 16.4 KB/s. Prediction mean corrections were 0.15 / 0.13 / 0.04 m, with 0 snaps.
+  - Picks still go through: 11 / 33 / 43. The guest saved its rewards every time (`end` resent until `endok`). The forced stream breaks recovered (56–144 key frames).
+  - Looser thresholds under lag:
+    - correction mean under 0.25 m and under 5% over 50 cm;
+    - at least 12 snapshots/s;
+    - game time at least 75%, because picks pause the run and take longer;
+    - the peak isn't checked, since every lost snapshot costs a key frame (41 KB/s peak on Inferno).
+- `thugrats.smoke({compare: true, coop: true})`: ok, no diffs. The solo JSON is **byte-identical** to `docs/coop-baseline.json`. Coop is unchanged: 1315 kills and level 18; 818 kills and level 13.
+- `thugrats.netTest()` passes, instant and `{delay: 60, jitter: 30}`. `npx vite build` passes (puppet 23.6 kB, host 9.0 kB, snapshot 10.2 kB, guest 3.2 kB).
+- **Live, real browser-pane tabs over Trystero** (host `localhost:5191`, guests `127.0.0.1:5191`). The host tab was stepped by a MessageChannel loop when hidden, and auto-picked its cards.
+  - **Input → visible motion on the guest** (a real key event until the hero model moves 5 cm), 8 presses each, at about 1 ms ping: **prediction off 143–165 ms, on 4–16 ms**, one frame. Mean correction while on: 0.001 m. Over a real connection, "off" adds the round trip on top.
+  - **Closing the host tab mid-run** (78 s in, no `bye`): the guest noticed after about 9 s (WebRTC timeout) and showed "Busted! … 📡 The host left". Tony went from level 1 / 0 XP / 0 runs to level 2 / 37 XP / 1 run (+157 hero XP), with Rep 0 → 3, in the guest's own save. The lobby status was `hostLeft`.
+  - **Closing the guest tab mid-run:** the host noticed after about 8 s, Tony went down, and after 20 more seconds he was removed and hidden. The scaling went from HP ×1.6 / spawn ×1.35 to ×1 / ×1 (solo), and the run kept going. This test caught the stalled-picks bug, now fixed and covered by the smoke drop case.
+  - **4 players (host + 3 guest tabs):** all joined in about 2 s. The fronted guest (Boom, seat 2) shows 3 teammate plates (Lenny, Tiny, Professor), 4 meter tabs, damage in every seat's meter, its camera on Boom, and 0 event errors.
+  - Screenshots in the notes folder: `online-session4-guest-predicted.jpg`, `online-session4-host-left.jpg`, `online-session4-4players-guest.jpg`.
+
+**Known limitations** (for playing with a friend)
+- **No relay (TURN) server:** about 1 connection in 10 (strict office, school or mobile NATs) can't connect. The join retries once, then says it couldn't connect; try another network or a phone hotspot.
+- **No rejoin:** a guest who drops is downed, then removed after 20 s. They can rejoin the lobby for the next run.
+- **Disconnects take a few seconds to notice:** a closed tab is usually instant (`bye`), but a crash or network drop takes about 8–12 s (WebRTC timeout).
+- **Host leaving:** guests keep XP, Rep and gear so far, but get no run log for that run.
+- **The host's menu still pauses the whole game.** Only the guest's menu doesn't pause.
+- **Your own hero is predicted; everything else is drawn about 0.1 s behind the host.** So a thug can seem to touch you a moment before or after the hit lands. Dashes, knockback or tether pulls the host applies show as short smooth corrections.
+- **Simplified visuals still on guests:** orbits are plain boxes and there are no aura discs, all goons use one model, decoys use the guest's hero print, bullets don't pierce or bounce on screen, dash and heal fx aren't sent, and banished names are missing on the pick screen.
+- **Bandwidth:** about 4–6 KB/s per guest on Normal and about 17 KB/s (peak about 27) on Inferno with 250–300 thugs. The host uploads that × the number of guests. Fine on home connections.
+
+**Left for later:** a TURN relay option, rejoin mid-run, native binary snapshots (about −25%), model-accurate orbits and decoys, and a dropped guest's run log.

@@ -74,7 +74,8 @@ export const COOP_RUNS = [
  */
 export const NET_RUNS = [
   { hero: 'lenny', guests: ['babyface'], map: 'little_italy', diff: 'normal', secs: 180, god: true, seed: 301 },
-  { hero: 'tony', guests: ['prof', 'boom', 'ghost'], map: 'the_docks', diff: 'normal', secs: 150, god: true, seed: 302 },
+  // guest 3 closes its tab at 100 s (no goodbye): its seat goes down, then leaves the run 20 s later
+  { hero: 'tony', guests: ['prof', 'boom', 'ghost'], map: 'the_docks', diff: 'normal', secs: 150, god: true, seed: 302, drop: { guest: 3, step: 3000 } },
   // the bandwidth stress case: 4 players on Inferno (×10 thug HP, so the streets fill up)
   { hero: 'lenny', guests: ['tony', 'boom', 'prof'], map: 'casino_row', diff: 'inferno', secs: 180, god: true, seed: 303, stress: true },
 ];
@@ -377,7 +378,7 @@ function pickView(cards, plan) {
   return i >= 0 ? i : cards.length ? 0 : -1;
 }
 
-async function netSmokeRun(spec) {
+async function netSmokeRun(spec, lag = null) {
   const { loopbackHub } = await import('../net/transport.js');
   const { NetHost } = await import('../net/host.js');
   const { NetGuest } = await import('../net/guest.js');
@@ -386,10 +387,10 @@ async function netSmokeRun(spec) {
   const seeded = mulberry32(spec.seed);
   const realRandom = Math.random;
   const out = {
-    name: `${[spec.hero, ...spec.guests].join('+')}@${spec.map}/${spec.diff} net`, seed: spec.seed, secs: 0, level: 1, kills: 0, errors: [],
-    mismatch: [], seats: [], peakMobs: 0, parts: { b: 0, eb: 0, e: 0, j: 0, s: 0 },
+    name: `${[spec.hero, ...spec.guests].join('+')}@${spec.map}/${spec.diff} net${lag ? ` lag ${lag.delay}±${lag.jitter} ${lag.loss * 100}%` : ''}`, lag, seed: spec.seed, secs: 0, level: 1, kills: 0, errors: [],
+    mismatch: [], seats: [], peakMobs: 0, parts: { b: 0, eb: 0, e: 0, j: 0, s: 0, k: 0, c: 0, d: 0 },
   };
-  const hub = loopbackHub({ delay: 60, jitter: 20, manual: true, seed: spec.seed });
+  const hub = loopbackHub({ delay: 60, jitter: 20, ...lag, manual: true, seed: spec.seed });
   const th = hub.endpoint('host');
   const gts = spec.guests.map((_, i) => hub.endpoint(`g${i + 1}`));
   hub.tick(500); // everyone meets
@@ -446,6 +447,14 @@ async function netSmokeRun(spec) {
       if (n !== hb.mobs && pvOut.mobsOff++ < 3) pvOut.errors.push(`q${sh.b}: puppet shows ${n} mobs, host sent ${hb.mobs}`);
       pvOut.liveLag = Math.max(pvOut.liveLag, Math.abs(n - r.mobs.list.length));
       const i = guests[0].seat, p = pv.seats[i].player, [ax, az] = ha.seats[i], [bx, bz, bhp] = hb.seats[i];
+      if (P.pred) {
+        // predicted: my hero runs ahead of the snapshots by about the round trip; check it against the host's live position
+        const hp = r.seats[i].player, d = Math.hypot(P.pred.x - hp.x, P.pred.z - hp.z);
+        pvOut.pred = pvOut.pred ?? { n: 0, sum: 0, max: 0 };
+        pvOut.pred.n++; pvOut.pred.sum += d; pvOut.pred.max = Math.max(pvOut.pred.max, d);
+        if (p.hp !== bhp && pvOut.seatOff++ < 3) pvOut.errors.push(`q${sh.b}: my hero hp ${p.hp}, host sent ${bhp}`);
+        return;
+      }
       // on the segment between the two frames it interpolates
       const vx = bx - ax, vz = bz - az, L = vx * vx + vz * vz, t = L ? Math.max(0, Math.min(1, ((p.x - ax) * vx + (p.z - az) * vz) / L)) : 0;
       const off = Math.hypot(p.x - (ax + vx * t), p.z - (az + vz * t));
@@ -480,6 +489,7 @@ async function netSmokeRun(spec) {
             if (lastPos[k]) moved[k] = (moved[k] ?? 0) + Math.hypot(p.x - lastPos[k][0], p.z - lastPos[k][1]);
             lastPos[k] = [p.x, p.z];
           });
+          if (spec.drop && steps === spec.drop.step) hub.kill(`g${spec.drop.guest}`);
           if (steps === 900) guests[0].dec.q -= 3; // pretend guest 1 lost snapshots: it must ask for a key frame and recover
           // guests: input at 30/s, picks from their own card views (a reroll on the first card set, a banish toggle on the second)
           for (const g of guests) {
@@ -536,8 +546,7 @@ async function netSmokeRun(spec) {
       r.seats[0].profile = freshProfile();
       r.ended = false;
       Run.prototype.end.call(r, out.ended ?? 'quit');
-      hub.tick(1000);
-      if (pv) { pv.update(DT); pv.update(DT); }
+      for (let k = 0; k < 4; k++) { hub.tick(1000); net.tick(1.01); if (pv) { pv.update(DT); pv.update(DT); } } // end is re-sent until each guest says endok
     } catch (e) {
       out.errors.push(`end: ${e.message}`);
       console.error('[smoke] end', e);
@@ -549,7 +558,11 @@ async function netSmokeRun(spec) {
     out.bw = net.bandwidth();
     out.net = { ...net.stats, secs: undefined };
     out.acts = acts;
-    out.guests = guests.map((g) => ({ snaps: g.stats.snaps, events: g.stats.events, kb: Math.round(g.stats.bytes / 1024), seat: g.seat, mobs: g.dec.state.mobs.size }));
+    if (spec.drop) {
+      const s = r.seats[spec.drop.guest];
+      out.drop = { left: s.left != null, gone: !!s.gone, hidden: !s.player.root.visible, scale: r.coopScale().hp, expect: r.coopScale.call({ seats: r.seats.slice(0, -1) }).hp };
+    }
+    out.guests = guests.map((g, gi) => ({ dropped: spec.drop?.guest === gi + 1, snaps: g.stats.snaps, events: g.stats.events, kb: Math.round(g.stats.bytes / 1024), seat: g.seat, mobs: g.dec.state.mobs.size }));
     out.hostMobs = r.mobs.list.length;
     out.seats = r.seats.map((s) => ({
       hero: s.hero.id, remote: s.index > 0, moved: Math.round(moved[s.index] ?? 0), levels: s.levelBonus.luck, hits: hits[s.index],
@@ -563,6 +576,12 @@ async function netSmokeRun(spec) {
         codes: Object.keys(P.stats.byCode).sort().join(''), picks: P.stats.picks, choices: P.stats.choices, maxBehind: Math.round(P.stats.maxBehind * 1000),
         mobs: P.mobById.size, saved: { runs: h?.runs, xp: h?.xp, level: h?.level, rep: guestSave.rep, heroXp: pvOut.ui.end?.heroXp, seats: pvOut.ui.end?.seats?.length },
         realSave: JSON.stringify(Save.data) === realSave,
+        predict: (() => {
+          const ps = P.pstats, lv = pvOut.pred;
+          return { corrections: ps.corr, meanErr: +(ps.sum / Math.max(1, ps.corr)).toFixed(3), maxErr: +ps.max.toFixed(2), over50cm: ps.over, snaps: ps.snaps,
+            liveMean: lv ? +(lv.sum / lv.n).toFixed(2) : null, liveMax: lv ? +lv.max.toFixed(2) : null };
+        })(),
+        lost: hub.stats.lost, resends: net.stats.resends ?? 0,
       };
       try { P.close(); pv.dispose(); } catch (e) { out.errors.push(`puppet dispose: ${e.message}`); }
     }
@@ -576,7 +595,8 @@ function netChecks(spec, o) {
   const f = [];
   if (o.errors.length) f.push(`exceptions: ${o.errors.join('; ')}`);
   if (!(o.kills > 0)) f.push('no kills');
-  if (o.secs < spec.secs * 0.97) f.push(`stopped early at ${o.secs}s`);
+  // (the run pauses while anyone picks a card; at 120 ms a pick's round trip is longer, so less game time passes)
+  if (o.secs < spec.secs * (o.lag ? 0.75 : 0.97)) f.push(`stopped early at ${o.secs}s (${o.ended})`);
   for (const s of o.seats.filter((x) => x.remote)) {
     if (!(s.moved > 50)) f.push(`remote ${s.hero}: moved only ${s.moved} m`);
     if (!(s.dmg > 0)) f.push(`remote ${s.hero}: dealt no damage`);
@@ -585,8 +605,9 @@ function netChecks(spec, o) {
   }
   if (!(o.net?.picks >= spec.guests.length)) f.push(`only ${o.net?.picks} picks by message`);
   if (!(o.net?.rerolls >= 1) || !(o.net?.banishes >= 2)) f.push(`reroll/banish messages: ${o.net?.rerolls}/${o.net?.banishes}`);
-  for (const g of o.guests ?? []) {
-    if (!(g.snaps >= o.secs * 14)) f.push(`guest ${g.seat}: ${g.snaps} snapshots in ${o.secs}s`);
+  if (spec.drop && !(o.drop?.left && o.drop.gone && o.drop.hidden && o.drop.scale === o.drop.expect)) f.push(`dropped guest: ${JSON.stringify(o.drop)}`);
+  for (const g of (o.guests ?? []).filter((x) => !x.dropped)) {
+    if (!(g.snaps >= o.secs * (o.lag ? 12 : 14))) f.push(`guest ${g.seat}: ${g.snaps} snapshots in ${o.secs}s`);
     if (!(g.events > 0)) f.push(`guest ${g.seat}: no events`);
     if (g.mobs !== o.hostMobs) f.push(`guest ${g.seat}: ${g.mobs} mobs at the end, host ${o.hostMobs}`);
   }
@@ -602,9 +623,15 @@ function netChecks(spec, o) {
     if (!P.realSave) f.push('the real save changed');
     if (P.maxBehind > 400) f.push(`puppet fell ${P.maxBehind} ms behind`);
   }
-  if (o.net?.resyncs !== 1) f.push(`resync: ${o.net?.resyncs} key frames asked for (expected 1)`);
+  if (o.lag ? !(o.net?.resyncs >= 1) : o.net?.resyncs !== 1) f.push(`resync: ${o.net?.resyncs} key frames asked for (expected ${o.lag ? '1+' : 1})`);
+  const pr = P?.predict;
+  if (P && !(pr?.corrections > o.secs * 10)) f.push(`prediction: only ${pr?.corrections} reconciles`);
+  // the replayed host position vs what I was drawing: small on average, rarely over half a metre, jumps rare
+  // with loss and jitter the host applies some inputs longer or shorter than I did: looser
+  if (pr && (pr.meanErr > (o.lag ? 0.25 : 0.15) || pr.over50cm > pr.corrections * (o.lag ? 0.05 : 0.02) || pr.snaps > 3)) f.push(`prediction off: ${JSON.stringify(pr)}`);
   if (o.mismatch.length) f.push(`decoded state differs: ${o.mismatch.slice(0, 3).join('; ')}`);
-  if (!(o.bw?.kbs < NET_BUDGET) || !(o.bw?.peakKbs < NET_BUDGET)) f.push(`bandwidth ${o.bw?.kbs} KB/s (peak ${o.bw?.peakKbs})`);
+  // (with loss every lost snapshot costs a key frame: WebRTC data channels are reliable, so that's a stress test, not the budget)
+  if (!(o.bw?.kbs < NET_BUDGET) || (!o.lag && !(o.bw?.peakKbs < NET_BUDGET))) f.push(`bandwidth ${o.bw?.kbs} KB/s (peak ${o.bw?.peakKbs})`);
   return f;
 }
 
@@ -678,9 +705,10 @@ export async function smoke(opts = {}) {
     // online: just the net runs (host + fake guests over the loopback)
     const net = [];
     for (const spec of NET_RUNS) {
-      const o = await netSmokeRun(spec);
+      // lag: true → a bad connection (120 ± 30 ms, 2% of messages lost); lag: {delay, jitter, loss} to pick
+      const o = await netSmokeRun(spec, opts.lag === true ? { delay: 120, jitter: 30, loss: 0.02 } : opts.lag || null);
       net.push(o);
-      console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'} · ${o.bw?.kbs} KB/s per guest (peak ${o.bw?.peakKbs}), avg snapshot ${o.bw?.avgSnap} B (max ${o.bw?.maxSnap}), ${o.net?.events} events, peak ${o.peakMobs} mobs; KB by part ${JSON.stringify(Object.fromEntries(Object.entries(o.parts).map(([k, v]) => [k, Math.round(v / 1024)])))}`);
+      console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'} · ${o.bw?.kbs} KB/s per guest (peak ${o.bw?.peakKbs}), avg snapshot ${o.bw?.avgSnap} B (max ${o.bw?.maxSnap}), ${o.net?.events} events, peak ${o.peakMobs} mobs; predict ${JSON.stringify(o.puppet?.predict)}, lost ${o.puppet?.lost}, resends ${o.puppet?.resends}, resyncs ${o.net?.resyncs}; KB by part ${JSON.stringify(Object.fromEntries(Object.entries(o.parts).map(([k, v]) => [k, Math.round(v / 1024)])))}`);
     }
     console.table(net.flatMap((o) => o.seats.map((st) => ({ run: o.name, secs: o.secs, kbs: o.bw?.kbs, peak: o.bw?.peakKbs, ...st, ok: o.fails.length ? '✗' : '✓' }))));
     const fails = net.flatMap((o) => o.fails.map((f) => `${o.name}: ${f}`));
