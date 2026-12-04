@@ -133,22 +133,27 @@ export class RunLog {
       console.warn('[runlog] could not build the run log', e);
       return;
     }
-    try {
-      const all = JSON.parse(localStorage.getItem(KEY) || '[]');
-      all.push(log);
-      // if the browser's storage is full, drop the oldest logs until the new one fits
-      for (let keep = KEEP; keep > 0; keep = Math.floor(keep / 2)) {
-        try { localStorage.setItem(KEY, JSON.stringify(all.slice(-keep))); break; } catch { /* try fewer */ }
-      }
-    } catch { /* storage blocked: the dev server copy still goes out */ }
-    if (import.meta.env.DEV) {
-      fetch('/__runlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(log) })
-        .then((res) => res.json())
-        .then((j) => console.info(`[runlog] saved ${j.file}`))
-        .catch((e) => console.warn('[runlog] dev server did not take the log (kept in localStorage)', e));
-    }
-    return log;
+    return storeRunLog(log);
   }
+}
+
+/** Keep a run log in this browser (and, on the dev server, as a file). Online guests store the log the host built for them. */
+export function storeRunLog(log) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEY) || '[]');
+    all.push(log);
+    // if the browser's storage is full, drop the oldest logs until the new one fits
+    for (let keep = KEEP; keep > 0; keep = Math.floor(keep / 2)) {
+      try { localStorage.setItem(KEY, JSON.stringify(all.slice(-keep))); break; } catch { /* try fewer */ }
+    }
+  } catch { /* storage blocked: the dev server copy still goes out */ }
+  if (import.meta.env.DEV) {
+    fetch('/__runlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(log) })
+      .then((res) => res.json())
+      .then((j) => console.info(`[runlog] saved ${j.file}`))
+      .catch((e) => console.warn('[runlog] dev server did not take the log (kept in localStorage)', e));
+  }
+  return log;
 }
 
 /** Logs kept in this browser (newest last). */

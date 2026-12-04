@@ -99,13 +99,13 @@ export class PadNav {
 
   update(dt, inRun) {
     const run = inRun ? this.getRun?.() : null;
-    if (run && run.seats.length > 1 && run.picking && !run.ended) this.coopPick(run, dt);
+    if (run && run.seats.length > 1 && !run.puppet && run.picking && !run.ended) this.coopPick(run, dt);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
     if (!pad) return;
     const b = pad.buttons.map((x) => x?.pressed);
     const edge = (i) => b[i] && !this.prev[i];
     const layer = this.layer();
-    const menuOpen = layer && (!inRun || layer.id !== 'home') && !(layer.id === 'choice' && run?.seats.length > 1);
+    const menuOpen = layer && (!inRun || layer.id !== 'home') && !(layer.id === 'choice' && run?.seats.length > 1 && !run.puppet); // an online guest's pick screen is the solo one
 
     if (edge(9)) { this.onPause?.(); this.setActive(true); }
     if (!menuOpen) {

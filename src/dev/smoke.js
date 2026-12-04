@@ -381,6 +381,7 @@ async function netSmokeRun(spec) {
   const { loopbackHub } = await import('../net/transport.js');
   const { NetHost } = await import('../net/host.js');
   const { NetGuest } = await import('../net/guest.js');
+  const { Puppet } = await import('../net/puppet.js');
   const hero = heroById(spec.hero), map = mapById(spec.map);
   const seeded = mulberry32(spec.seed);
   const realRandom = Math.random;
@@ -395,6 +396,12 @@ async function netSmokeRun(spec) {
   let r = null, net = null, steps = 0;
   const guests = [], moved = [], lastPos = [], hits = [0, 0, 0, 0], sent = new Map();
   const acts = { reroll: 0, banish: 0, picksSent: 0 };
+  // guest 1 also runs a real puppet Run (net/puppet.js) in this page, headless, saving into its own in-memory profile
+  let pv = null;
+  const pvOut = { samples: 0, mobsOff: 0, seatOff: 0, liveLag: 0, ui: { choices: 0, hides: 0, toasts: 0, banners: 0, end: null }, errors: [] };
+  const guestSave = freshProfile();
+  const realSave = JSON.stringify(Save.data);
+  const pvUi = { view: null, showNetChoice(v) { this.view = v; pvOut.ui.choices++; }, hideChoice() { this.view = null; pvOut.ui.hides++; }, toast() { pvOut.ui.toasts++; }, banner() { pvOut.ui.banners++; }, showEnd(res) { pvOut.ui.end = res; }, hurtFlash() {}, loot() {}, showChoice() {}, showChoices() {} };
   const restoreSave = Save.sandbox(freshProfile());
   silenceSfx(true);
   try {
@@ -428,6 +435,22 @@ async function netSmokeRun(spec) {
       };
       guests.push(g);
     });
+    // the puppet against what the host sent: the frames it shows must have exactly the host's mobs, and my hero where / as hurt as the host had it
+    const pvCheck = () => {
+      const P = pv.puppet, sh = P.shown;
+      if (!sh) return;
+      const ha = sent.get(sh.a), hb = sent.get(sh.b);
+      if (!ha || !hb) return;
+      pvOut.samples++;
+      const n = P.mobById.size;
+      if (n !== hb.mobs && pvOut.mobsOff++ < 3) pvOut.errors.push(`q${sh.b}: puppet shows ${n} mobs, host sent ${hb.mobs}`);
+      pvOut.liveLag = Math.max(pvOut.liveLag, Math.abs(n - r.mobs.list.length));
+      const i = guests[0].seat, p = pv.seats[i].player, [ax, az] = ha.seats[i], [bx, bz, bhp] = hb.seats[i];
+      // on the segment between the two frames it interpolates
+      const vx = bx - ax, vz = bz - az, L = vx * vx + vz * vz, t = L ? Math.max(0, Math.min(1, ((p.x - ax) * vx + (p.z - az) * vz) / L)) : 0;
+      const off = Math.hypot(p.x - (ax + vx * t), p.z - (az + vz * t));
+      if ((off > 0.05 || p.hp !== bhp) && pvOut.seatOff++ < 3) pvOut.errors.push(`q${sh.b}: my hero ${p.x.toFixed(2)},${p.z.toFixed(2)} hp ${p.hp}, host ${bx},${bz} hp ${bhp} (off ${off.toFixed(3)} m)`);
+    };
     const total = Math.round(spec.secs / DT);
     while (steps < total && !r.ended && out.errors.length === 0) {
       Math.random = seeded;
@@ -462,16 +485,34 @@ async function netSmokeRun(spec) {
           for (const g of guests) {
             const b = g.bot();
             g.input(b.x, b.z, { a: b.jump });
-            const c = g.choice();
+            // guest 1 reads its cards off its puppet's pick screen and answers through it (pick / reroll / banish messages)
+            const viaPv = g === guests[0] && pv;
+            const c = viaPv ? pvUi.view : g.choice();
             if (!c || steps - g.lastAct < 12) continue; // one action per ~0.4 s (a round trip plus a snapshot)
             g.lastAct = steps;
-            if (acts.reroll === 0) { acts.reroll++; g.reroll(); continue; }
-            if (acts.banish === 0) { acts.banish++; g.banish(); continue; }
-            if (c.b) { acts.banish++; g.banish(); continue; } // banish mode is on: turn it back off
-            g.pick(pickView(c.c, g.plan));
+            const act = (k, i) => (viaPv ? pv.puppet.act(k, i) : k === 'pick' ? g.pick(i) : g[k]());
+            if (acts.reroll === 0) { acts.reroll++; act('reroll'); continue; }
+            if (acts.banish === 0) { acts.banish++; act('banish'); continue; }
+            if (c.b) { acts.banish++; act('banish'); continue; } // banish mode is on: turn it back off
+            act('pick', pickView(c.c, g.plan));
             acts.picksSent++;
           }
           hub.tick(DT * 1000);
+          // the puppet: built once `begin` arrives, stepped like a frame, never inside the host's seeded randomness
+          if (guests[0].begin) {
+            Math.random = realRandom;
+            try {
+              if (!pv) {
+                pv = Puppet.create(guests[0], { ui: pvUi, headless: true, saveProfile: guestSave });
+                pv.puppet.lockMs = 0;
+              }
+              pv.update(DT);
+              if (steps % 15 === 0) pvCheck();
+            } catch (e) {
+              pvOut.errors.push(`${e.message} @${steps}`);
+              console.error('[smoke] puppet', e);
+            } finally { Math.random = seeded; }
+          }
           steps++;
         }
       } catch (e) {
@@ -489,7 +530,18 @@ async function netSmokeRun(spec) {
     restoreSave();
   }
   if (r && net) {
-    hub.tick(1000);
+    // end the run for real (every seat sandboxed: seat 0 gets a throwaway profile too), so each guest gets `end`
+    const restoreEnd = Save.sandbox(freshProfile());
+    try {
+      r.seats[0].profile = freshProfile();
+      r.ended = false;
+      Run.prototype.end.call(r, out.ended ?? 'quit');
+      hub.tick(1000);
+      if (pv) { pv.update(DT); pv.update(DT); }
+    } catch (e) {
+      out.errors.push(`end: ${e.message}`);
+      console.error('[smoke] end', e);
+    } finally { restoreEnd(); }
     r.useSeat(r.seats[0]);
     out.secs = Math.round(r.time * 10) / 10;
     out.level = r.level;
@@ -504,6 +556,16 @@ async function netSmokeRun(spec) {
       inputs: s.input?.n ?? '-', abilities: s.abilities.map((a) => a.def.id).join(' '),
       dmg: Math.round(Object.values(s.dmgBy).reduce((t, v) => t + v, 0)),
     }));
+    if (pv) {
+      const P = pv.puppet, h = guestSave.heroes[spec.guests[0]];
+      out.puppet = {
+        ...pvOut, ui: { ...pvOut.ui, end: !!pvOut.ui.end }, frames: P.stats.frames, played: P.stats.played, evErrors: P.stats.errors,
+        codes: Object.keys(P.stats.byCode).sort().join(''), picks: P.stats.picks, choices: P.stats.choices, maxBehind: Math.round(P.stats.maxBehind * 1000),
+        mobs: P.mobById.size, saved: { runs: h?.runs, xp: h?.xp, level: h?.level, rep: guestSave.rep, heroXp: pvOut.ui.end?.heroXp, seats: pvOut.ui.end?.seats?.length },
+        realSave: JSON.stringify(Save.data) === realSave,
+      };
+      try { P.close(); pv.dispose(); } catch (e) { out.errors.push(`puppet dispose: ${e.message}`); }
+    }
     try { net.close(); guests.forEach((g) => g.close()); r.dispose(); } catch (e) { out.errors.push(`dispose: ${e.message}`); }
   }
   out.fails = netChecks(spec, out);
@@ -527,6 +589,18 @@ function netChecks(spec, o) {
     if (!(g.snaps >= o.secs * 14)) f.push(`guest ${g.seat}: ${g.snaps} snapshots in ${o.secs}s`);
     if (!(g.events > 0)) f.push(`guest ${g.seat}: no events`);
     if (g.mobs !== o.hostMobs) f.push(`guest ${g.seat}: ${g.mobs} mobs at the end, host ${o.hostMobs}`);
+  }
+  const P = o.puppet;
+  if (!P) f.push('no puppet run');
+  else {
+    if (P.errors.length) f.push(`puppet: ${P.errors.slice(0, 3).join('; ')}`);
+    if (!(P.samples >= o.secs * 2)) f.push(`puppet: only ${P.samples} checks`);
+    if (P.evErrors) f.push(`puppet: ${P.evErrors} event errors`);
+    if (!/B/.test(P.codes) || !/n/.test(P.codes)) f.push(`puppet: events played ${P.codes}`);
+    if (!(P.choices >= 3) || !(P.picks >= 3) || !(P.ui.hides >= 3)) f.push(`puppet pick screen: ${P.choices} card sets, ${P.picks} picks, ${P.ui.hides} closed`);
+    if (!P.ui.end || !(P.saved.runs === 1) || !(P.saved.heroXp > 0) || !(P.saved.xp > 0 || P.saved.level > 1)) f.push(`puppet end: ${JSON.stringify(P.saved)}`);
+    if (!P.realSave) f.push('the real save changed');
+    if (P.maxBehind > 400) f.push(`puppet fell ${P.maxBehind} ms behind`);
   }
   if (o.net?.resyncs !== 1) f.push(`resync: ${o.net?.resyncs} key frames asked for (expected 1)`);
   if (o.mismatch.length) f.push(`decoded state differs: ${o.mismatch.slice(0, 3).join('; ')}`);

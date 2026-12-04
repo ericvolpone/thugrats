@@ -45,14 +45,29 @@ export class Hud {
       if (act === 'quit') { this.togglePause(false); this.run?.end('quit'); }
       if (act === 'sig-auto' || act === 'sig-manual') { Save.setSigManual(act === 'sig-manual'); this.syncSigSetting(); }
     });
-    // the shared buttons act for seat 0 (co-op draws a set of buttons per hero instead)
-    this.$('choice-reroll').addEventListener('click', () => this.run?.reroll(false, this.run.seats[0]));
-    this.$('choice-skip').addEventListener('click', () => this.run?.choose(null, this.run.seats[0]));
-    this.$('choice-banish').addEventListener('click', () => this.run?.toggleBanish(this.run.seats[0]));
+    // the shared buttons act for seat 0 (co-op draws a set of buttons per hero instead); an online guest sends them to the host
+    const act = (k) => {
+      const r = this.run;
+      if (!r) return;
+      if (r.puppet) return r.puppet.act(k);
+      const s0 = r.seats[0];
+      if (k === 'reroll') r.reroll(false, s0); else if (k === 'skip') r.choose(null, s0); else r.toggleBanish(s0);
+    };
+    this.$('choice-reroll').addEventListener('click', () => act('reroll'));
+    this.$('choice-skip').addEventListener('click', () => act('skip'));
+    this.$('choice-banish').addEventListener('click', () => act('banish'));
     this.$('dm-reset').addEventListener('click', () => this.run && this.resetMeter());
     addEventListener('keydown', (e) => {
       if (!this.run || this.run.ended) return;
-      if (this.run.picking) {
+      const pp = this.run.puppet;
+      if (pp && pp.choice) { // online guest: my cards, sent to the host
+        const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+        if (i >= 0) pp.act('pick', i);
+        if (e.code === 'KeyR') pp.act('reroll');
+        if (e.code === 'KeyB') pp.act('banish');
+        return;
+      }
+      if (this.run.picking && !pp) {
         // keyboard = seat 0, the local hero (other seats' controllers: session 5)
         const s0 = this.run.seats[0], c = s0.choice;
         if (!c) return;
@@ -97,6 +112,7 @@ export class Hud {
       },
       showChoice: (c) => this.showChoice(c),
       showChoices: (run) => this.showChoices(run),
+      showNetChoice: (v, pp) => this.showNetChoice(v, pp),
       hideChoice: () => { this.$('choice').classList.add('hidden'); this.highlight([]); },
       showEnd: (r, run) => this.showEnd(r, run),
     };
@@ -104,7 +120,7 @@ export class Hud {
 
   /** Indices of your abilities that a hovered thing touches. Keys as in tipHtml, plus 'itd:<item id>'. */
   affected(key) {
-    return this.run.asSeat(this.run.seats[0], () => this.affected0(key));
+    return this.run.asSeat(this.run.localSeat, () => this.affected0(key));
   }
   affected0(key) {
     const r = this.run;
@@ -143,7 +159,7 @@ export class Hud {
   /** 'ab:<index>' · 'it:<item id>' · 'is:<slot>:<index>' -> tooltip HTML ('' = none). */
   /** HUD reads are about seat 0, the local hero, whichever seat the run has active. */
   tipHtml(key) {
-    return this.run.asSeat(this.run.seats[0], () => this.tipHtml0(key));
+    return this.run.asSeat(this.run.localSeat, () => this.tipHtml0(key));
   }
   tipHtml0(key) {
     const r = this.run;
@@ -183,7 +199,7 @@ export class Hud {
     this.$('toasts').innerHTML = '';
     this.buildSlots();
     this.$('coop-plates')?.remove();
-    this.meterSeat = 0;
+    this.meterSeat = run.localIndex ?? 0;
     this.resetMeter();
   }
 
@@ -202,7 +218,7 @@ export class Hud {
     r.paused = on;
     this.$('pause').classList.toggle('hidden', !on);
     this.highlight([]);
-    if (on) this.$('pause-build').innerHTML = r.asSeat(r.seats[0], () => this.buildHtml(r));
+    if (on) this.$('pause-build').innerHTML = r.asSeat(r.localSeat, () => this.buildHtml(r));
     this.syncSigSetting();
   }
 
@@ -211,7 +227,7 @@ export class Hud {
     const manual = Save.sigManual();
     const box = document.querySelector('.sig-setting');
     if (!box) return;
-    box.classList.toggle('hidden', !this.run?.seats[0].hero.signature);
+    box.classList.toggle('hidden', !this.run?.localSeat.hero.signature);
     box.querySelector('[data-act="sig-auto"]').classList.toggle('ghost', manual);
     box.querySelector('[data-act="sig-manual"]').classList.toggle('ghost', !manual);
   }
@@ -289,11 +305,11 @@ export class Hud {
   update(dt) {
     const r = this.run;
     if (!r) return;
-    r.asSeat(r.seats[0], () => this.update0(dt));
+    r.asSeat(r.localSeat, () => this.update0(dt));
     if (r.seats.length > 1) this.updatePlates();
   }
 
-  /** The HUD proper, read with seat 0 (the local hero) active. */
+  /** The HUD proper, read with the local hero's seat active (seat 0, or an online guest's own). */
   update0(dt) {
     const r = this.run;
     const p = r.player;
@@ -364,7 +380,7 @@ export class Hud {
       this.txtT = 0.25;
       for (const row of this.itSlots) {
         const it = r.items[row.dataset.slot][+row.dataset.i];
-        const t = it ? it.def.short(it.power, r, it) : '';
+        const t = it && !it.net ? it.def.short(it.power, r, it) : ''; // an online guest doesn't know an item's power
         const tx = row.lastElementChild;
         if (tx.textContent !== t) { tx.textContent = t; tx.style.color = it ? tierColor(it.tier) : ''; }
       }
@@ -402,7 +418,7 @@ export class Hud {
 
   // ── live damage meter (bottom right) ───────────────────
   /** Name + icon for a damage source id (ability id, 'burn', 'godfather'). */
-  dmgSource(id, hero = this.run.seats[0].hero) {
+  dmgSource(id, hero = this.run.localSeat.hero) {
     // '<partner><<source>': a proc of one ability set off by another
     if (id.includes('<')) {
       const [to, from] = id.split('<');
@@ -747,7 +763,13 @@ export class Hud {
       const panel = el('div', 'seat-pick');
       panel.style.setProperty('--seat', SEAT_COLORS[s.index] ?? '#fff');
       panel.dataset.seat = s.index;
-      const who = `${s.hero.icon} ${s.hero.name}${s.index === 0 ? ' (you)' : ''}`;
+      const who = `${s.hero.icon} ${s.hero.name}${s === r.localSeat ? ' (you)' : ''}`;
+      if (s.choice && s.remote) { // an online guest picks on its own screen
+        panel.classList.add('done', 'remote');
+        panel.innerHTML = `<div class="sp-head"><b>${who}</b><span>⏳ Guest picking…</span></div>`;
+        box.appendChild(panel);
+        continue;
+      }
       if (!s.choice) {
         panel.classList.add('done');
         panel.innerHTML = `<div class="sp-head"><b>${who}</b><span>✓ picked, waiting for the crew</span></div>`;
@@ -788,6 +810,65 @@ export class Hud {
     root.classList.remove('hidden');
   }
 
+  /**
+   * Online guest: my card set as the host's card views (snapshot S[seat].ch), drawn like the
+   * solo pick screen. Icons, names and new-ability texts come from local data, the planned
+   * build from my own save. Clicks / 1-2-3 / the pad go to the host through the Puppet.
+   */
+  showNetChoice(v, pp) {
+    const r = this.run, root = this.$('choice'), box = this.$('choice-cards'), s = r.localSeat, hero = s.hero;
+    root.classList.remove('coop');
+    this.$('choice-title').textContent = v.k === 'level' ? 'Level Up — pick one' : v.k === 'market' ? '🕶️ Black Market — pick one' : 'Loot — pick one';
+    this.$('choice-reason').textContent = v.r ?? '';
+    box.innerHTML = '';
+    box.style.setProperty('--cols', v.c.length);
+    const planned = Save.hero(hero.id).build ?? [];
+    v.c.forEach((c, i) => {
+      const b = el('button', 'card');
+      let col = tierColor(c.tier ?? 0), html = '';
+      if (c.t === 'newAbility') {
+        const d = hero.abilities.find((a) => a.id === c.id);
+        col = '#f2c037';
+        if (planned.includes(c.id)) b.classList.add('planned');
+        html = `<span class="kind">${d ? kindText(d) : ''}</span><span class="tag">${planned.includes(c.id) ? '🛠 BUILD' : 'NEW ABILITY'}</span><div class="tier">Ability ${c.n}/5</div><div class="ic">${d?.icon ?? '?'}</div><div class="nm">${d?.name ?? c.id}</div><div class="what">${d?.desc ?? ''}</div>`;
+      } else if (c.t === 'abilityUp') {
+        const d = hero.abilities.find((a) => a.id === c.id);
+        html = `<span class="kind">${d ? kindText(d) : ''}</span><div class="tier">${c.tn ?? ''}</div><div class="ic">${d?.icon ?? '?'}</div><div class="nm">${d?.name ?? c.id}</div><div class="eff">${c.eff ?? ''}</div><div class="lvl">${c.lvl ?? ''}</div>`;
+        const k = r.abilities.findIndex((a) => a.def.id === c.id);
+        if (k >= 0) b.dataset.hl = `ab:${k}`;
+      } else if (c.t === 'item') {
+        const d = itemById(c.id);
+        const tag = d?.jackpot ? '' : `<span class="tag">${d?.slot === 'stash' && c.lv ? `×${c.lv}` : c.lv ? `LV ${c.lv}` : 'NEW'}</span>`;
+        html = `${d?.needsLabel ? `<span class="kind">FOR ${String(d.needsLabel).toUpperCase()}</span>` : ''}${tag}<div class="tier">${d?.slot === 'stash' ? 'Contraband' : `${TIERS[c.tier ?? 0]?.name ?? ''} ${SLOT_NAMES[d?.slot] ?? ''}`}</div><div class="ic">${d?.icon ?? '?'}</div><div class="nm">${d?.name ?? c.id}</div>
+          <div class="eff">${c.eff ?? ''}</div>${c.was ? `<div class="lvl">was: ${c.was}</div>` : ''}${d ? `<div class="aff">Affects: ${this.affectsText(d)}</div>` : ''}`;
+        b.dataset.hl = `itd:${c.id}`;
+      } else html = `<div class="ic">💰</div><div class="nm">Pocket Money</div><div class="eff">+${c.amount} gold</div>`;
+      b.style.setProperty('--tc', col);
+      if (c.mx) { b.classList.add('maxout'); html = `<span class="maxed">MAXED OUT</span>${html}`; }
+      if (v.b) { b.classList.add(c.ban ? 'banish' : 'nobanish'); b.disabled = !c.ban; }
+      b.innerHTML = `<span class="kb">${i + 1}</span>${html}${v.b && c.ban ? '<span class="ban">🚫 BANISH</span>' : ''}`;
+      b.addEventListener('click', () => pp.act('pick', i));
+      box.appendChild(b);
+    });
+    const rr = this.$('choice-reroll');
+    rr.textContent = `🎲 Reroll (${s.rerolls})`;
+    rr.disabled = s.rerolls <= 0;
+    this.$('choice-skip').textContent = `Skip (+${10 + r.level * 2} gold)`;
+    const bb = this.$('choice-banish');
+    bb.textContent = v.b ? '✖ Cancel banish' : `🚫 Banish (${s.banishes} left)`;
+    bb.disabled = !v.b && s.banishes <= 0;
+    bb.classList.toggle('on', !!v.b);
+    this.$('choice-banish-note').textContent = v.b ? `Pick the ${v.k === 'level' ? 'ability' : 'item'} to remove from this run's offers (the cards reroll for free).` : '';
+    clearTimeout(this.lockTimer);
+    const left = pp.lockUntil - performance.now();
+    if (left > 0) {
+      root.classList.add('picklock');
+      root.style.setProperty('--lock', `${left}ms`);
+      this.lockTimer = setTimeout(() => root.classList.remove('picklock'), left);
+    } else root.classList.remove('picklock');
+    root.classList.remove('hidden');
+  }
+
   // ── co-op plates: the other heroes ─────────────────────
   updatePlates() {
     const r = this.run;
@@ -797,7 +878,7 @@ export class Hud {
       box.id = 'coop-plates';
       this.$('resbar').after(box);
     }
-    const others = r.seats.slice(1);
+    const others = r.seats.filter((s) => s !== r.localSeat);
     if (box.childElementCount !== others.length) {
       box.innerHTML = others.map((s) => `<div class="plate" style="--seat:${SEAT_COLORS[s.index] ?? '#fff'}"><span class="pi">${s.hero.icon}</span><div class="pb"><div class="pn"><b>${firstName(s.hero)}</b><span></span></div><div class="php"><i></i><em></em></div></div></div>`).join('');
     }
@@ -848,7 +929,7 @@ export class Hud {
     const panel = this.$('end-panel');
     const dm = Object.entries(res.dmgBy).sort((a, b) => b[1] - a[1]);
     const total = dm.reduce((a, [, v]) => a + v, 0) || 1;
-    const name = (id) => this.dmgSource(id, run.seats[0].hero);
+    const name = (id) => this.dmgSource(id, run.localSeat.hero);
     const dmgRows = dm.slice(0, 8).map(([id, v]) => {
       const d = name(id);
       const over = Math.min(v, res.overBy?.[id] ?? 0);

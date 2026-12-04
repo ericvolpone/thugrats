@@ -64,6 +64,22 @@ home.onNetStart = (state, mapId, diff) => transition(async () => {
   renderer.compile(run.scene, run.camera); // the guests' heroes too
 });
 
+// online co-op guest (docs/coop-phase2.md, session 3): the host's `begin` switches into a puppet run
+home.onNetBegin = (guest) => transition(async () => {
+  const { Puppet } = await import('./net/puppet.js');
+  run?.puppet?.close();
+  run?.dispose();
+  home.hide();
+  last = { net: true };
+  run = Puppet.create(guest, { input, ui: hud.api });
+  run.puppet.onQuit = () => transition(goHome);
+  run.puppet.onSaved = (heroId) => { const L = home.lobby; if (L?.role === 'guest') L.pickHero(heroId); };
+  hud.attach(run);
+  input.setTouchEnabled(true);
+  active = 'run';
+  renderer.compile(run.scene, run.camera);
+});
+
 function startRun(heroId, mapId, diff, p2 = null) {
   run?.dispose();
   last = { heroId, mapId, diff, p2 };
@@ -80,6 +96,7 @@ function startRun(heroId, mapId, diff, p2 = null) {
 
 function goHome() {
   run?.net?.close();
+  run?.puppet?.close(); // an online guest stays in the lobby for the host's next run
   run?.dispose();
   run = null;
   hud.detach();
@@ -119,6 +136,11 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - prev) / 1000);
   prev = now;
+  frame(dt);
+});
+
+/** One frame of the game (the animation loop; thugrats.step() runs it by hand in a throttled background tab). */
+function frame(dt) {
   if (run) for (const s of run.seats) s.input?.poll?.(); // co-op seats' pads / keys, once per frame
   padNav.update(dt, active === 'run');
   if (active === 'run' && run) {
@@ -131,7 +153,7 @@ renderer.setAnimationLoop(() => {
     renderer.render(home.scene, home.camera);
   }
   input.endFrame();
-});
+}
 
 // Debug helpers: thugrats.xp(500), thugrats.time(300), thugrats.gold(500) ...
 window.thugrats = {
@@ -149,6 +171,7 @@ window.thugrats = {
   exportRuns: () => exportRuns(),         // download them as one JSON file
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac
   touch: IS_TOUCH,
+  step: (secs = 1, dt = 1 / 60) => { for (let i = Math.round(secs / dt); i > 0; i--) frame(dt); return run?.time ?? null; }, // dev: run frames by hand (hidden tabs throttle the loop)
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
   // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)
@@ -164,6 +187,8 @@ window.thugrats = {
     host_: () => run?.net ?? null,                       // the NetHost of an online run (host)
     guest: () => home.netGuest ?? null,                   // the NetGuest (guest)
     bw: () => run?.net?.bandwidth() ?? null,              // host: bytes per second per guest
+    end: (outcome = 'quit') => { if (run?.net) run.end(outcome); return run?.result ?? null; }, // host: end the online run now (every guest gets its summary)
+    puppet: () => run?.puppet ?? null,                    // guest: the puppet run's Puppet (stats, frames)
     fakeInput: (on = true) => (home.netGuest ? (home.netGuest.fakeInput(on), on) : 'not a guest'), // guest: walk in a circle
   },
   netTest: (opts) => import('./net/netTest.js').then((m) => m.netTest(opts)), // lobby over the in-memory loopback

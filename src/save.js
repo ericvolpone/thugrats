@@ -214,6 +214,13 @@ export const Save = {
     write();
   },
   write,
+  /** Online co-op guest: take the host's result for my hero (its copy of my hero's entry, after the run) plus the Rep earned. */
+  applyNetResult(heroId, entry, rep = 0) {
+    if (entry && typeof entry === 'object') data.heroes[heroId] = entry;
+    data.rep += rep;
+    data.repTotal += rep;
+    write();
+  },
   /** Dev only (smoke runs): use `profile` in memory, never written; returns a restore function. */
   sandbox(profile) {
     const old = data, wasSandboxed = sandboxed;

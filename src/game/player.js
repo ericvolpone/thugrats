@@ -105,7 +105,12 @@ export class Player {
     else if (this.moving) target = Math.atan2(move.x, move.z);
     if (this.moving) this.moveFacing = Math.atan2(move.x, move.z);
     this.facing = dampAngle(this.facing, target, this.aimT > 0 ? 22 : 12, dt);
+    this.pose(dt, mag);
+  }
 
+  /** Place the model, animate it, move the shadow / pickup ring, puff the cigar. Online guests call this alone (net/puppet.js). */
+  pose(dt, mag) {
+    const run = this.run;
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.y = this.facing;
     this.model.animator.update(dt, {

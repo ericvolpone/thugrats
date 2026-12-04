@@ -32,7 +32,7 @@ export const xpFor = (L) => Math.round(6 + 6 * (L - 1) + 0.8 * (L - 1) ** 2);
 const CRIT_COLORS = ['#ffd23f', '#ff9a1f', '#ff3b3b', '#c45cff'];
 
 /** How long level-up / loot cards ignore input after they appear. */
-const PICK_LOCK_MS = 1000;
+export const PICK_LOCK_MS = 1000;
 
 /** Co-op (2+ seats) only: thug HP and spawn rate grow by these per extra hero. */
 export const COOP_HP_PER_SEAT = 0.6;
@@ -102,6 +102,8 @@ export class Run {
     this.log = new RunLog(this); // playtest recorder (runlog.js)
     this.gearDrops = []; // pieces dropped by Crime Titans this run
     this.procDepth = 0;
+    this.localIndex = 0; // the seat this screen plays (HUD, camera): 0, except on an online guest
+    this.puppet = null; // online guest: the Puppet (net/puppet.js) that draws the host's snapshots instead of simulating
     this.net = null; // online co-op host: NetHost (src/net/host.js), which forwards one-shot events to guests
 
     this.loadout = buildLoadout(hero);
@@ -142,6 +144,8 @@ export class Run {
   }
 
   // ── accessors used by abilities/items ──────────────────────
+  /** The seat this screen plays: seat 0 (solo, couch, online host) or the guest's own seat. */
+  get localSeat() { return this.seats[this.localIndex] ?? this.seats[0]; }
   get traps() { return this.combat.traps; }
   get orbits() { return this.combat.orbits; }
   allItems() { return [...this.items.ring, ...this.items.title, ...this.items.rep, ...this.items.stash]; }
@@ -1037,6 +1041,7 @@ export class Run {
 
   // ── main loop ──────────────────────────────────────────────
   update(dt) {
+    if (this.puppet) return this.puppet.update(dt); // online guest: no simulation, just the host's snapshots
     if (!this.paused && !this.ended && this.time >= (this.choiceHold ?? 0)) {
       if (this.seats.length > 1) this.openSeatChoices();
       else {
@@ -1174,9 +1179,9 @@ export class Run {
   }
 
   updateCamera(dt) {
-    const p = this.seats[0].player; // solo: the hero; co-op: frame every hero (downed ones too: someone has to get them up)
+    const p = this.localSeat.player; // solo: the hero; co-op: frame every hero (downed ones too: someone has to get them up)
     let fx = p.x, fz = p.z, fy = p.ground + Math.max(0, p.y - p.ground) * 0.3, zoom = 1;
-    if (this.seats.length > 1) {
+    if (this.seats.length > 1 && !this.puppet) { // an online guest follows its own hero
       const ps = this.seats.map((s) => s.player);
       fx = ps.reduce((a, q) => a + q.x, 0) / ps.length;
       fz = ps.reduce((a, q) => a + q.z, 0) / ps.length;
@@ -1265,6 +1270,7 @@ export class Run {
       gear: s0.gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: s0.dmgBy, overBy: s0.overBy, seats,
     };
     for (const s of this.seats) s.choice = null;
+    this.net?.sendEnd(this.result); // online host: each guest gets its summary and its profile back
     this.ui.hideChoice();
     this.ui.showEnd(this.result, this);
   }

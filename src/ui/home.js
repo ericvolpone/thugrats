@@ -288,7 +288,7 @@ export class HomeScreen {
       open: L.players.length > 1 ? 'Ready when you are.' : 'Waiting for friends: send them the code.',
       searching: 'Looking for the host…', connecting: 'Connecting…', joined: 'In the lobby. Waiting for host to pick a map.',
       rejected: L.error === 'full' ? 'That lobby is full (4 players).' : `${heroById(this.heroId)?.name ?? this.heroId} is taken: pick another hero.`,
-      hostLeft: 'The host left.', notFound: L.error, started: 'The host started the run! (The guest view arrives in the next update: snapshots are logged to the console.)', closed: 'Left the lobby.',
+      hostLeft: 'The host left.', notFound: L.error, started: 'In the lobby. Waiting for the host to pick a map (or to start the next run).', closed: 'Left the lobby.',
     }[L.status] ?? L.status;
     const head = el('div', 'net-head', `<span class="net-label">${host ? 'Hosting' : 'Joined'} · room code</span><span class="net-codeview">${L.code}</span>`);
     box.appendChild(head);
@@ -352,7 +352,13 @@ export class HomeScreen {
       });
       if (typeof window !== 'undefined') console.log(`[net] ${L.role} · code ${L.code} · id ${L.selfId}`);
       // guest: listen for the host's begin / snapshots from the start (session 3 turns them into a puppet run)
-      if (L.role === 'guest') import('../net/guest.js').then(({ NetGuest }) => { if (this.lobby === L) this.netGuest = new NetGuest(L.t); });
+      if (L.role === 'guest') {
+        import('../net/guest.js').then(({ NetGuest }) => {
+          if (this.lobby !== L) return;
+          const g = this.netGuest = new NetGuest(L.t);
+          g.onBegin = () => { if (this.netGuest === g) this.onNetBegin?.(g); };
+        });
+      }
     } catch (e) {
       console.warn('[net]', e);
       this.netError = `Couldn't connect: ${e.message ?? e}`;

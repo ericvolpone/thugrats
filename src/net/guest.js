@@ -1,7 +1,7 @@
 /**
- * Online co-op, guest side (session 2: no renderer yet). Hears `begin`, decodes every
- * `snap` into a SnapshotDecoder, logs sizes, and sends input / picks to the host.
- * Session 3 builds the puppet run on top of `dec` and the events.
+ * Online co-op, guest side. Hears `begin` (onBegin: main.js builds a Puppet run), decodes
+ * every `snap` into a SnapshotDecoder (the puppet, if any, draws it), hears `end`, logs
+ * sizes, and sends input / picks to the host.
  */
 import { SnapshotDecoder } from './snapshot.js';
 import { BTN } from './host.js';
@@ -24,9 +24,19 @@ export class NetGuest {
       t.on('begin', (d, from) => {
         this.hostId ??= from;
         if (from !== this.hostId) return;
+        if (this.begin) { this.dec = new SnapshotDecoder(); this.resyncAsked = false; } // a new run in the same lobby
         this.begin = d;
+        this.end = null;
         this.seat = d.seats.find((s) => s.peer === t.id)?.i ?? null;
         if (log) console.log(`[net] guest: online run begins: ${d.map}, difficulty ${d.diff}, my seat ${this.seat}`, d);
+        this.onBegin?.(d);
+      }),
+      // the run is over: my summary, my profile after the host's seatSave, my run log
+      t.on('end', (d, from) => {
+        if (from !== this.hostId) return;
+        this.end = d;
+        if (log) console.log(`[net] guest: run over (${d.outcome})`);
+        this.puppet?.finish(d);
       }),
       t.on('snap', (d, from) => {
         if (from !== this.hostId) return;
@@ -38,6 +48,7 @@ export class NetGuest {
         s.snaps++; s.bytes += size; s.events += ev.length; s.maxSnap = Math.max(s.maxSnap, size);
         s.firstT ??= now; s.lastT = now;
         this.onSnap?.(d, ev);
+        this.puppet?.onSnap(d, ev);
         if (log && now - this.lastLog > 5000) {
           this.lastLog = now;
           const secs = Math.max(0.001, (s.lastT - s.firstT) / 1000);

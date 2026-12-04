@@ -77,6 +77,7 @@ export function addRemoteSeat(run, { id, heroId, profile }) {
     const seat = run.addSeat(hero, { input: new NetInput(run) });
     seat.profile = profile; // rewards go to the guest's profile, never the host's save
     seat.peer = id;
+    seat.remote = true; // the host's HUD shows "Guest picking…" instead of its cards
     return seat;
   } finally { restore(); }
 }
@@ -205,6 +206,28 @@ export class NetHost {
       const b = this.bandwidth();
       console.log(`[net] host: ${b.snaps} snaps, avg ${b.avgSnap} B, ${b.kbs} KB/s per guest (peak ${b.peakKbs}), ${r.mobs.list.length} mobs, ${this.stats.events} events`);
     }
+  }
+
+  /**
+   * The run ended (Run.endCoop): each guest gets `end` with the shared summary, every seat's
+   * rewards (hero / gear by id), its own sandboxed profile after seatSave (its hero's entry
+   * now holds the XP, run count and gear) and the run log built for it.
+   */
+  sendEnd(res) {
+    const r = this.run;
+    const seats = (res.seats ?? []).map((st) => ({
+      seat: st.seat, hero: st.hero.id, heroXp: st.heroXp, levels: st.levels, before: st.before, after: st.after, rep: st.rep,
+      gear: st.gear.map((g) => g.piece.id), dmgBy: st.dmgBy, overBy: st.overBy, downs: st.downs, revives: st.revives, down: st.down,
+    }));
+    const base = {
+      victory: res.victory, outcome: res.outcome, evac: res.evac, overtime: res.overtime, time: res.time, kills: res.kills, level: res.level,
+      gold: res.gold, titanKills: r.titanKills, seats,
+    };
+    for (const [id, s] of this.seatOf) {
+      if (s.index === 0) continue;
+      this.t.send('end', { ...base, me: s.index, profile: s.profile, log: s.lastLog ?? null }, id);
+    }
+    this.stats.ends = (this.stats.ends ?? 0) + 1;
   }
 
   bandwidth() {

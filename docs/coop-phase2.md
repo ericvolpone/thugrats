@@ -252,3 +252,100 @@ On the stress run the binary tables are about 75% of the bytes and the events ab
 - The guest's `begin` / `started` don't yet switch it out of the hideout.
 
 **Left for session 4:** prediction, disconnects, and rate/LOD tuning if huge waves need it.
+
+### Session 3: guest side, the puppet run (branch `claude/online-3-13125b`)
+**Built**
+- **Puppet run (`src/net/puppet.js`).** On `begin`, `home.onNetBegin` → `main.js` builds a puppet with `Puppet.create(guest, {input, ui})`. It is a real `Run`, built inside a blank `Save.sandbox`, so it has no talents, pet or goons of its own. Seats are added in the host's order, so every hero gets its own model, and `run.localIndex` is the guest's seat.
+  - `Run.update` returns `this.puppet.update(dt)` when `run.puppet` is set. Nothing else simulates: no director, AI, damage, pickups logic or XP.
+  - `run.end` is replaced: pause → Quit goes home.
+  - `run.chestCost` reads `R.cc`.
+- **Jitter buffer.** `onSnap` only copies the decoded tables into a frame (`t = q / rate`). Every mesh is made in `update()`, so a seeded host in the same page is never disturbed.
+  - The play clock follows the newest frame minus 100 ms, nudged smoothly and snapped if it is off by more than 0.5 s.
+  - Entities come from the frame after the play clock (B) and are interpolated from the frame before it (A). Angles take the short way round mod 256.
+  - Events play when the play clock passes their snapshot.
+- **Drawn from snapshots, by id:**
+  - **Mobs:** `mobs.make()` and `mobs.draw()`, with the same models and instanced batches as the host. Bosses and titans get their own mesh, and boss bars use an hp estimate from `mobScale`. Elite tint and rings come from the tier. Burn, slow/root and flash come from the flags, and dead uses the death animation. Walk sway comes from the interpolated velocity.
+  - **Pickups:** gems and coins in the host's instanced meshes, chests and specials through `pickups.chest/special` (chest label shows the cost), and the market sign.
+  - **Telegraphs:** `telegraphs.add` once per id, with the fill timer run locally from `delay`. Removed with a flash when the host resolves them, without one when cancelled.
+  - **Objects:**
+    - zones (`combat.zone`, textured);
+    - orbits/auras (boxes in `oMesh` around the owner's interpolated hero);
+    - traps (`combat.trap`);
+    - goons (the goon hero model, animated);
+    - decoys (`combat.decoy`);
+    - cars;
+    - marks (a red ring over the marked mob).
+  - **Seats:** x/z/y, facing, hp/maxHp/shield, moving/grounded/aiming, downed (the host's revive ring and progress) and the resource meter. `Player.pose(dt, mag)` is the tail of `Player.update`, split out with no behaviour change. Slow JSON gives abilities (`AbilityInst` with level), items (def/tier/level), rerolls, banishes and downs.
+  - **Run:** time, level, xp, gold, kills, contracts, Feds, next wave, boss warning, titans (states, altar beams, `titanKills`), `bossKills` (new `R.bk`), cleared, and the evac chopper (animated from `R.ev`; players hidden on `evq`).
+- **Events:**
+  - `B/E/L` fly as visual-only shots in the Combat's own instanced meshes. The shooter's hero recoils and aims.
+  - `n` damage numbers with crit size and colour; `x/r/m/a` fx.
+  - `s` sfx (skipped when headless).
+  - `u` level-up ring, `t` toasts, `b` banners, `k` a flash on the mob.
+- **Local seat.** `run.localIndex` (0 unless online guest) and `run.localSeat`. The HUD reads `localSeat` everywhere:
+  - update, tooltips, pause build, signature setting, damage source names, end screen;
+  - plates show the others; the meter tab starts on the local seat; "(you)" marks the local seat.
+  - The camera follows the local seat. The puppet doesn't do group framing.
+  - Solo, couch and the host are unchanged (local seat 0).
+- **Guest controls.** Stick → world space using the guest's own camera yaw, which it can turn. Sent at 30/s with jump/signature press counters, not while picking.
+- **Guest pick screen.** `Puppet.applyChoice` calls `hud.showNetChoice(view, puppet)` whenever `S[seat].ch` changes. It draws the solo card layout from card views plus local data, and the planned-build tag comes from the guest's own save.
+  - Cards, 1/2/3, R/B, the Reroll/Banish/Skip buttons and the pad all go through `puppet.act(k, i)` → `pick/reroll/banish` with `n`.
+  - PadNav treats a puppet's pick screen as the solo one.
+  - The local pick lock mirrors `PICK_LOCK_MS`. A pick still showing the same `n` after 600 ms is re-sent, so a pick inside the host's lock isn't lost.
+- **Host HUD.** Remote seats (`seat.remote`) show a slim "⏳ Guest picking…" panel instead of clickable cards.
+- **End of run.** `Run.endCoop` calls `net.sendEnd(result)`. Each guest gets `end`: the shared summary, every seat's rewards (hero and gear by id), `me`, its own sandboxed `profile` after `seatSave`, and its run `log`.
+  - `Puppet.finish` saves with `Save.applyNetResult(heroId, profile.heroes[heroId], rep)`: my hero's entry as the host's `seatSave` left it, plus Rep. It stores the log with `storeRunLog`, split out of `RunLog.save`, then shows the co-op end screen.
+  - `onSaved` re-sends `hello` with the fresh profile (`lobby.pickHero`), so the host's next run has the new level and gear.
+  - Back to the Hideout and Run it back both go home and keep the lobby. The guest waits there, and the host's next `begin` starts a new puppet (the decoder resets on a new `begin`).
+- **Dev helpers:**
+  - `thugrats.net.end(outcome)` (host): ends the online run now.
+  - `thugrats.net.puppet()` (guest).
+  - `thugrats.step(secs, dt)`: runs the main loop's frame by hand, for throttled background tabs. `main.js`'s loop body is now `frame(dt)`.
+
+**Tests**
+- `thugrats.smoke({net: true})`: guest 1 of every net run is now a real headless puppet `Run` in the same page, stepped every host step outside the seeded `Math.random`. Its UI is a recording stub, and it saves into its own `freshProfile()`. **All 3 runs pass.**
+  - Every 15 steps, the frame the puppet shows has exactly the host's mob count at send time: 0 mismatches over 359 / 299 / 359 checks. Against the host's live count, the lag peaks at 11 / 27 / 25 mobs, about 160 ms of spawns and deaths.
+  - The guest's hero lies on the segment between the two frames it interpolates (within 5 cm) with the host's HP: 0 mismatches.
+  - Events played: 7.3k / 10k / 35k, all codes `B E L a b k m n r s t u x`, 0 errors. It stayed at most 153 ms behind.
+  - Pick-screen round trip: the stub's `showNetChoice` → `puppet.act` → host `run.choose` → the screen closes. That's 14 / 13 / 17 picks plus the reroll and banish toggles, with 13–17 card sets opened and closed.
+  - At the end the host really ends (`Run.prototype.end`, seat 0 sandboxed too) → `end` → `finish`. The sandboxed guest profile has runs 1, hero XP 509 / 518 / 5026 (level 3 / 3 / 11) and Rep 10 / 5 / 6, and `JSON(Save.data)` is unchanged (the real save is never touched).
+  - Bandwidth is unchanged: 4.7 / 5.2 / 11.5 KB/s.
+- `thugrats.smoke({compare: true, coop: true})`: ok, no diffs.
+  - The solo JSON is **byte-identical** to `docs/coop-baseline.json`.
+  - Coop is unchanged: Lenny+Babyface 1315 kills, level 18, simul 17; Tony+Prof 818 kills.
+- `thugrats.netTest()` passes, instant and `{delay: 60, jitter: 30}`. `npx vite build` passes; `puppet` is its own 18.8 kB lazy chunk.
+- **Live, two real browser-pane tabs over Trystero.** The host is `localhost:5192` (Lenny) and the guest is `127.0.0.1:5192` (Tony): a different origin, so a separate save.
+  - Room JMERA; the host clicked Little Italy → Normal. The guest switched into the puppet: seat 1, Tony's HUD and camera, Lenny's plate.
+  - **Pick screen:** the guest showed Tony's three cards (Haymaker up / Little Brother / Folding Chair, reroll 2, banish 3). The host showed its own panel plus "⏳ Guest picking…" for Tony. A real key press `2` on the guest gave Tony `little_bro` on the host; `1` on the host took its card.
+  - **Moving:** W held on the guest moved Tony 14.6 m north. The host had him at the same spot (3.3, −1.5) while Lenny stood still.
+  - **Play:** about 2 minutes of play (106 s sim) with the guest walking a WASD square and picking with `1` from the keyboard. It reached level 10 with 445+ kills, all 5 of Tony's ability slots filled, Lenny downed with his revive ring showing on the guest, numbers, toasts and the boss warning. 0 event errors, 100 ms behind, 0 starved frames at 60 fps with 15.8 snapshots/s.
+  - **End:** `thugrats.net.end()` showed the guest the co-op end screen (both heroes' XP and top damage, +4 Rep). The guest's own save went from Tony level 1 / 0 XP / 0 runs / Rep 0 / 0 logs to level 2 / 187 XP / 1 run / Rep 4 / 1 log, in `127.0.0.1` localStorage.
+  - **After the run:** Back to the Hideout kept the lobby ("Waiting for the host to pick a map"). The host's next run switched the guest straight into a new puppet. After a third run the host's lobby held the guest's refreshed profile (runs 1 → 2).
+  - No console errors in either tab.
+  - **How the tabs were driven:** the browser pane was hidden. The fronted guest tab ran its own 60 fps loop. The background host tab ran about 2 animation frames/s, so it was driven by a MessageChannel loop calling `thugrats.step(dt)` with the real elapsed time. Note: early on I drove the guest tab too, which doubled its frames and made its play clock outrun the buffer (every frame starved). With the guest on its own loop: 0 starved.
+  - Screenshots are in the shared notes folder: `online-session3-guest-picks.jpg`, `online-session3-host-guest-picking.jpg`, `online-session3-guest-fight.jpg`, `online-session3-guest-end.jpg`.
+
+**Known visual gaps on the guest**
+- **Not in the snapshot:**
+  - The damage meter is empty: there is no per-seat `dmgBy` (the end screen has it from `end`).
+  - No ability cooldown sweeps.
+  - Item readouts (`short()`) are blank: no item power.
+  - Pause-screen stats are a blank profile's (only max HP is real).
+  - Banished names are missing on the pick screen.
+- **Looks simplified:**
+  - Bullets fly their full range: no stop on hit, no pierce or bounce, only straight lines.
+  - Orbits are plain coloured boxes (not the cash, gloves or drone models), and there are no aura discs.
+  - Goons all use the `goon` model.
+  - Decoys use the active seat's hero print.
+  - Dash shadows, heal and magnet burst fx and the molotov trail aren't sent.
+  - Boss bar HP is an estimate from `mobScale` at first sight.
+  - Explosions may play their sound twice (local fx sound plus the host's `s` event).
+- The pause menu doesn't pause the host. Quit leaves the run, and the host keeps the guest's seat standing still (session 4: disconnects).
+- Movement has the full round trip plus 100 ms delay: no prediction yet.
+
+**Left for session 4**
+- Client-side prediction and reconciliation for the guest's hero.
+- Latency, jitter and loss tests on the loopback against the puppet (the net smoke already has the hooks: `P.shown`, `pvCheck`).
+- Disconnects (guest quits mid-run → seat down/removed; host leaves → rewards so far).
+- 4-player HUD polish: the meter needs per-seat `dmgBy` in the slow JSON at about 1/s.
+- Rate/LOD tuning if needed. README "Online co-op".

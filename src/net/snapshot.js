@@ -142,7 +142,7 @@ export class SnapshotEncoder {
       p: r.paused ? 1 : 0, end: r.ended ? (r.result?.outcome ?? 1) : 0, fed: r.fedsArrived ? 1 : 0, nw: Math.round(r.nextWave),
       bw: r.bossWarn ? [cm(r.bossWarn.x), cm(r.bossWarn.z), Math.round(r.bossWarn.at)] : null,
       ti: r.titans.map((t) => [t.state, Math.round((t.stand ?? 0) * 10)]), cl: r.clearedAt == null ? null : Math.round(r.clearedAt),
-      ev: ev ? [ev.state, cm(ev.x), cm(ev.z), Math.round((ev.board ?? 0) * 10)] : null, cc: r.chestCost(), evq: r.evacuating ? 1 : 0,
+      ev: ev ? [ev.state, cm(ev.x), cm(ev.z), Math.round((ev.board ?? 0) * 10)] : null, cc: r.chestCost(), evq: r.evacuating ? 1 : 0, bk: r.bossKills,
     };
   }
 
