@@ -12,6 +12,7 @@ import { ACCOUNT_UPGRADES } from '../data/account.js';
 import { paint, C, el } from '../util.js';
 import { sfx } from '../audio.js';
 import { storedRuns, exportRuns, clearRuns, runsSize } from '../game/runlog.js';
+import { connectedPads } from '../input.js';
 
 /**
  * The hideout: roster of heroes on the left, the selected baby on stage in
@@ -26,6 +27,13 @@ export class HomeScreen {
     this.tab = 'play';
     this.selTalent = null;
     this.selPiece = null;
+    // couch co-op: player 2's hero (null = solo). Offered when a second pad is connected or p2Keys (dev keyboard fallback).
+    this.p2 = null;
+    this.p2Open = false;
+    this.p2Keys = false;
+    const repaint = () => { if (this.tab === 'play' && !this.root.classList.contains('hidden')) this.render(); };
+    addEventListener('gamepadconnected', repaint);
+    addEventListener('gamepaddisconnected', repaint);
 
     // ── 3D stage ──
     this.scene = new THREE.Scene();
@@ -200,7 +208,39 @@ export class HomeScreen {
     return `<div class="hp-prog"><span title="Map difficulties cleared">✅ ${cleared}/${clearMax}</span><span title="Gear pieces found">🧥 ${pieces}/${h.pieces.length}</span></div>`;
   }
 
+  /** Couch co-op: "Add player 2" (a second pad, or the keyboard fallback), then player 2 picks a hero (not P1's). */
+  renderP2(body, h) {
+    if (this.p2 === h.id) this.p2 = null; // never the same hero twice (one save entry per hero)
+    if (connectedPads().length < 2 && !this.p2Keys) { this.p2 = null; this.p2Open = false; return; }
+    const row = el('div', 'p2-row');
+    if (!this.p2 && !this.p2Open) {
+      const b = el('button', 'btn small', '➕ Add player 2');
+      b.onclick = () => { sfx('click'); this.p2Open = true; this.render(); };
+      row.appendChild(b);
+    } else {
+      row.appendChild(el('b', '', 'Player 2:'));
+      const heroes = el('div', 'p2-heroes');
+      for (const hh of HEROES) {
+        if (hh.locked || hh.id === h.id) continue;
+        const b = el('button', hh.id === this.p2 ? 'sel' : '', hh.icon ?? '👶');
+        b.title = `${hh.name} · Level ${Save.hero(hh.id).level}`;
+        b.onclick = () => { sfx('select'); this.p2 = hh.id; this.p2Open = false; this.render(); };
+        heroes.appendChild(b);
+      }
+      row.appendChild(heroes);
+      const x = el('button', 'btn ghost small', '✖ Solo');
+      x.onclick = () => { sfx('click'); this.p2 = null; this.p2Open = false; this.render(); };
+      row.appendChild(x);
+    }
+    body.appendChild(row);
+    const p2 = this.p2 && heroById(this.p2);
+    body.appendChild(el('div', 'note', p2
+      ? `Co-op: ${h.name.split(' ')[0]} + <b>${p2.name}</b> (their own talents, gear and build; rewards go to each hero). Player 2: second controller, or IJKL move · Right Shift jump · O signature · U reroll.`
+      : this.p2Open ? 'Pick player 2\'s hero.' : 'A second controller is connected: add a second hero for couch co-op.'));
+  }
+
   renderPlay(body, h) {
+    this.renderP2(body, h);
     const prof = Save.hero(h.id);
     if (prof.asc > 0) {
       const cur = prof.startAbility && h.abilities.some((a) => a.id === prof.startAbility) ? prof.startAbility : h.start;
@@ -241,7 +281,7 @@ export class HomeScreen {
         b.disabled = !ok;
         const drop = TITAN_DROPS.map((t) => `${Math.round(Math.min(1, t.chance * (d.gear ?? 1)) * 100)}%`).join(' / ');
         b.title = ok ? [`Thugs ×${d.hp} HP, ×${d.dmg} damage · hero XP ×${d.heroXp}`, `Gear drop chance (🗿1 / 🗿2 / 🗿3): ${drop}`, ...(d.rules ?? [])].join('\n') : 'Clear the previous difficulty first';
-        b.onclick = () => { sfx('select'); this.onPlay(h.id, m.id, i); };
+        b.onclick = () => { sfx('select'); this.onPlay(h.id, m.id, i, this.p2); };
         diffs.appendChild(b);
       });
       card.querySelector('.mc-row').appendChild(diffs);

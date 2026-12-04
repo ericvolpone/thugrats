@@ -62,6 +62,25 @@ stays horizontal: being up high never shortens your reach.
 
 Low cover next to you stays solid.
 
+## Couch co-op (two players, one screen)
+
+- **Add player 2:** plug in a second controller (press a button on it so the browser sees it). The hideout's **Play** tab shows **➕ Add player 2**. Pick player 2's hero (any unlocked hero except player 1's), then pick a map and difficulty as usual. **✖ Solo** takes player 2 out again. No second pad? Run `thugrats.p2()` in the console to get the button with player 2 on the keyboard.
+- **Each hero is your own.** Player 2's hero uses its real save: talents, gear, start ability and planned build. At the end each hero gets its own hero XP, run log and gear drops. Rep is account-wide and paid once.
+- **Controls.** Player 1: keyboard + first controller (also turns the camera, and pauses). Player 2: second controller, or the keyboard fallback:
+
+| | Player 2 pad | Player 2 keyboard |
+| --- | --- | --- |
+| Move | left stick | I J K L |
+| Jump | A | Right Shift |
+| Signature (Manual) | Y | O |
+| Cards: move highlight / pick | D-pad or stick left/right, A | J / L, Right Shift |
+| Cards: reroll / banish | X / Y | U / O |
+
+- **Level-ups:** XP is one shared pool and every hero levels together. Each player picks their own cards on their own panel at the same time; the game waits until everyone has picked.
+- **Downed and revive:** at 0 HP a hero goes down (a ring on the floor). Stand next to them for 3 s to get them up at 30% HP, with 1 s of invulnerability. If everyone is down, the run ends.
+- **Scaling:** with n heroes, thugs have ×(1 + 0.6·(n−1)) HP and spawn ×(1 + 0.35·(n−1)) as fast.
+- **Camera:** frames every hero and zooms out as you spread (up to ×1.6). Past ~15 m apart, walking further from the group gets harder and stops at ~19 m, so nobody leaves the screen. The see-through cutout stays on player 1.
+
 ## The loop
 
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**
@@ -389,4 +408,6 @@ thugrats.clear()                // count the map as cleared and call the evac ch
 thugrats.runs()  thugrats.exportRuns()   // playtest logs kept in this browser
 thugrats.exportGLB('lenny')     // download a model for Blender
 thugrats.Save.wipe()            // reset progress
+thugrats.p2()                   // co-op without a second pad: "Add player 2" with player 2 on IJKL
+thugrats.smoke({compare: true, coop: true})   // seeded headless runs vs. docs/coop-baseline.json
 ```

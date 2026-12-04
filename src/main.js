@@ -4,7 +4,7 @@ import './assets/props.js';
 import { loadManifest, exportHeroGLB } from './assets/models.js';
 import { heroById } from './heroes/index.js';
 import { mapById } from './data/maps.js';
-import { Input } from './input.js';
+import { Input, SeatInput } from './input.js';
 import { storedRuns, exportRuns } from './game/runlog.js';
 import { Evac } from './game/evac.js';
 import { Run } from './game/run.js';
@@ -46,18 +46,21 @@ let last = null; // {heroId, mapId, diff}
 
 const hud = new Hud({
   onHome: () => transition(goHome),
-  onRetry: () => transition(() => startRun(last.heroId, last.mapId, last.diff)),
+  onRetry: () => transition(() => startRun(last.heroId, last.mapId, last.diff, last.p2)),
 });
 
 const home = new HomeScreen({
-  onPlay: (heroId, mapId, diff) => transition(() => startRun(heroId, mapId, diff)),
+  onPlay: (heroId, mapId, diff, p2) => transition(() => startRun(heroId, mapId, diff, p2)),
 });
 
-function startRun(heroId, mapId, diff) {
+function startRun(heroId, mapId, diff, p2 = null) {
   run?.dispose();
-  last = { heroId, mapId, diff };
+  last = { heroId, mapId, diff, p2 };
   home.hide();
   run = new Run({ hero: heroById(heroId), map: mapById(mapId), diff, input, ui: hud.api });
+  // couch co-op: player 2 = second pad (or IJKL keys) on their hero's real save; P1 keeps keyboard + first pad
+  input.padSlot = p2 ? 0 : null;
+  if (p2) run.addSeat(heroById(p2), { input: new SeatInput(input, 1) });
   hud.attach(run);
   input.setTouchEnabled(true);
   active = 'run';
@@ -69,6 +72,7 @@ function goHome() {
   run = null;
   hud.detach();
   input.setTouchEnabled(false);
+  input.padSlot = null;
   home.show();
   active = 'home';
 }
@@ -78,6 +82,7 @@ home.show();
 
 const padNav = new PadNav({
   input,
+  getRun: () => run,
   onPause: () => { if (active === 'run' && run && !run.ended && !run.picking) hud.togglePause(); },
   onBack: (layer) => { if (layer === 'pause') hud.togglePause(false); else if (layer === 'home') home.back(); },
 });
@@ -102,6 +107,7 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - prev) / 1000);
   prev = now;
+  if (run) for (const s of run.seats) s.input?.poll?.(); // co-op seats' pads / keys, once per frame
   padNav.update(dt, active === 'run');
   if (active === 'run' && run) {
     run.update(busy ? 0 : dt);
@@ -131,7 +137,9 @@ window.thugrats = {
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac
   touch: IS_TOUCH,
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
-  play: (mapId = 'little_italy', diff = 0, hero = home.heroId) => transition(() => startRun(hero, mapId, diff)),
+  play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
+  // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)
+  p2: (on = true) => { home.p2Keys = on; home.render(); return on; },
 };
 // dev: print the run's seats (co-op heroes) and which one is active
 if (import.meta.env.DEV) {

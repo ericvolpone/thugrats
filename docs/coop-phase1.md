@@ -220,3 +220,45 @@ About 140 references to `run.player` live in hero ability code, where it means "
 - Camera framing all heroes. The hideout's "Add player 2" button; the real seat 1 has no `profile`, so it already saves to the real save.
 - The flow field still follows seat 0 only. Pickup magnet, evac and the rest already handle downed heroes as dead.
 - Not done: brief invulnerability after a revive, and whether item `onKill`/heal effects should help downed teammates. Balance of the 0.6/0.35 constants is untested by hand.
+
+### Session 5: local couch co-op (branch `claude/coop-5-382c24`)
+**Built** (solo is unchanged: every new path needs a second seat)
+- **Per-seat input** (`src/input.js`).
+  - `Input.padSlot`: `null` reads every pad (solo, as before). In a co-op run it is `0`, so player 1 is the keyboard plus the first pad.
+  - New `SeatInput(base, slot)` for seat 1+: pad `slot`, plus the keyboard fallback (IJKL move, Right Shift jump/A, O signature/Y, U reroll/X). It reads the main Input's key sets. It provides `move()`, `jump()`, `signature()`, `blockJump()` and `menu(dt)` (left/right with repeat, a/x/y edges). `poll()` runs once per frame in `main.js` before PadNav and the run.
+- **Pick screen per controller** (`padnav.js` `coopPick`).
+  - In co-op, while picking, each seat drives its own `.seat-pick[data-seat]` panel. Seat 0 uses the first pad (a pad-only `SeatInput`, slot 0); other seats use `seat.input.menu()`.
+  - Left/right moves a `.pad-hl` highlight, A clicks the card (`choose(card, seat)`, which keeps the pick lock), X calls `reroll(false, seat)` and Y calls `toggleBanish(seat)`.
+  - The generic focus navigation is off for the co-op pick layer. Start still can't pause mid-pick. Keyboard 1/2/3/R/B still go to seat 0.
+- **Hideout "Add player 2"** (`home.js` `renderP2`).
+  - The button shows on the Play tab when 2+ pads are connected (it re-renders on `gamepadconnected`/`disconnected`) or after `thugrats.p2()`.
+  - Player 2 picks from the unlocked heroes except player 1's. Two of the same hero are not allowed, since they would share one save entry and one end-of-run payout. Choosing player 2's hero as player 1 clears player 2.
+  - `onPlay(hero, map, diff, p2)` leads to `startRun`, which calls `run.addSeat(hero2, {input: new SeatInput(input, 1)})` with no `profile`, so it runs on the real save (talents, gear, start ability, build). "Run it back" keeps player 2.
+- **Camera** (`run.updateCamera`). In co-op it centres on the mean of every hero, downed ones included (someone has to walk back to them), smoothed.
+  - Zoom = `1 + max(0, spread − 8)/14`, capped at 1.6, eased. Spread is twice the furthest hero's distance from the centre.
+  - The see-through cutout stays on seat 0. Its cylinder and area radius scale with the zoom, so player 2 is usually inside the cleared area, but a wall between the camera and player 2 can still hide them.
+  - The solo math is unchanged: `zoom = 1`, the same target.
+- **Soft tether** (`run.tether`). For a co-op hero with input, the part of its move that points away from the other heroes' centre is damped. It starts at 15 m and is fully removed at 19 m. Moving back or sideways is never limited. Live test: holding apart settled at 18.8 m, zoom 1.58, both heroes on screen.
+- **Revive invulnerability.** `REVIVE_INVULN = 1`s (`p.invulnT`, ticked in `updateRevives`). `hurtPlayer` returns before the dodge roll while it's up, so solo's random sequence doesn't change.
+- **Flow field for other seats:** not done. `FlowField` is one grid per target, and per-seat fields would double its update cost. Thugs on another level than seat 1 still path to seat 0's level, then go straight for their target. Worth doing in phase 2 if 3D maps feel bad in co-op.
+- README: new "Couch co-op" section.
+
+**Smoke** (`thugrats.smoke({compare: true, coop: true})`): ok, no fails, no diffs.
+- Solo JSON is **byte-identical** to `docs/coop-baseline.json`, apart from the file's trailing newline.
+- Lenny+Babyface (unkillable) is unchanged: 1315 kills, level 18, simul 17.
+- Tony+Prof (mortal) moved slightly: 818 kills (was 811), Prof down twice and revived once, then down at the end with Tony alive. This is expected: the revive invulnerability and the tether change how the bots fight.
+
+**Verified live** (keyboard fallback, through the hideout UI)
+- `thugrats.p2()` showed "Add player 2". Player 2 picked Babyface and started Little Italy Normal: 2 seats, seat 1 = `SeatInput`, no sandbox profile, `padSlot = 0`.
+- Holding A (P1) and L (P2): the camera zoomed out as they separated, and the tether held them at 18.8 m with both on screen. Screenshot: `coop-session5-camera.jpg` in the shared notes folder.
+- Level-up: player 2 moved the highlight with L L and picked card 3 with Right Shift (only seat 1 changed). U rerolled seat 1 only. Player 1 picked with 1. Each seat cleared its own queue, then the game resumed. Screenshot: `coop-session5-picks.jpg`.
+- Knock down and revive, then hit right away: no damage. Hit again 2.5 s later: damage taken.
+- End screen: a card per hero. The real save's Babyface entry got +19 XP and 1 run.
+- No console errors. `npx vite build` passes.
+- Not tested with real controllers (no pads here). The pad paths read the same `navigator.getGamepads()` slots as the keyboard-tested paths.
+
+**Ready for phase 2 (what networking hooks into)**
+- **Seat input:** a guest is one more `seat.input` with `move()/jump()/signature()/menu()` (see `SeatInput`). A `NetInput` that replays received button states fits the same shape. Picks go through `run.choose(card, seat)`, `reroll(false, seat)` and `toggleBanish(seat)`, so they can be sent as messages.
+- **State to snapshot:** `run.seats[*]` (player x/y/z/hp/downed, abilities with levels, items, stats inputs, choice), run-wide `time/level/xp/gold/kills`, `mobs` (position, hp, type), pickups, telegraphs, and `combat` bullets/zones (visual only for guests). The host stays authoritative; guests render.
+- **Events:** `run.emit(name, ability, data)` (fire, hit, crit, kill, explode, hurt) plus `toast`/fx calls. These are the hooks to forward as one-shot events instead of snapshotting.
+- Still per-machine: the camera (`updateCamera` frames every seat; a guest should frame its own seat, or the same group), the HUD (reads seat 0: make that "the local seat"), the save (`seatSave`: each machine saves its own hero).

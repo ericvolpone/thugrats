@@ -41,6 +41,12 @@ export const COOP_SPAWN_PER_SEAT = 0.35;
 export const REVIVE_RANGE = 1.8;
 export const REVIVE_TIME = 3;
 export const REVIVE_HP = 0.3;
+/** Co-op: a revived hero can't be hurt for this long (s). */
+export const REVIVE_INVULN = 1;
+/** Co-op camera: zoom out from CAM_SPREAD0 m of hero spread at CAM_ZOOM_PER per m, up to CAM_ZOOM_MAX. */
+const CAM_SPREAD0 = 8, CAM_ZOOM_PER = 1 / 14, CAM_ZOOM_MAX = 1.6;
+/** Co-op soft tether: past TETHER_SOFT m from the others, moving further away is damped, fully at TETHER_HARD. */
+const TETHER_SOFT = 15, TETHER_HARD = 19;
 
 export class Run {
   constructor({ hero, map, diff, input, ui }) {
@@ -602,7 +608,7 @@ export class Run {
   hurtPlayer(amount, src, seat) {
     if (seat && seat !== this.seat) return this.asSeat(seat, () => this.hurtPlayer(amount, src));
     const p = this.player;
-    if (p.dead || this.ended || this.evacuating) return;
+    if (p.dead || this.ended || this.evacuating || p.invulnT > 0) return;
     if (Math.random() < this.stats.dodge) {
       this.fx.number(p.x, 1.8, p.z, 'dodge', '#9ad8ff');
       for (const it of this.allItems()) it.def.onDodge?.(this, it, src);
@@ -663,9 +669,24 @@ export class Run {
   }
 
   /** Co-op: a living teammate standing in a downed hero's ring revives them; walking off drains the bar. */
+  /** Co-op soft tether: damp the part of move `w` that takes `seat` further from the others' centre. */
+  tether(seat, w) {
+    const p = seat.player;
+    let cx = 0, cz = 0, n = 0;
+    for (const o of this.seats) if (o !== seat) { cx += o.player.x; cz += o.player.z; n++; }
+    const dx = p.x - cx / n, dz = p.z - cz / n, d = Math.hypot(dx, dz);
+    if (d <= TETHER_SOFT) return;
+    const ux = dx / d, uz = dz / d, along = w.x * ux + w.z * uz;
+    if (along <= 0) return;
+    const f = Math.min(1, (d - TETHER_SOFT) / (TETHER_HARD - TETHER_SOFT));
+    w.x -= ux * along * f;
+    w.z -= uz * along * f;
+  }
+
   updateRevives(dt) {
     for (const s of this.seats) {
       const p = s.player;
+      if (p.invulnT > 0) p.invulnT -= dt;
       if (!p.downed) continue;
       const helper = this.seats.find((o) => o !== s && !o.player.dead
         && Math.hypot(o.player.x - p.x, o.player.z - p.z) < REVIVE_RANGE && Math.abs(o.player.y - p.y) < 2);
@@ -685,6 +706,7 @@ export class Run {
     p.downed = false;
     p.dead = false;
     p.hp = Math.max(1, seat.stats.maxHp * REVIVE_HP);
+    p.invulnT = REVIVE_INVULN;
     seat.reviveT = 0;
     seat.revives++;
     if (p.reviveRing) p.reviveRing.visible = false;
@@ -1052,7 +1074,9 @@ export class Run {
       const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
       const jump = ctl && (mirror ? jump0 : src.jump());
       if (seat === home) { mv0 = mv; jump0 = jump; }
-      p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, jump);
+      const w = { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy };
+      if (this.seats.length > 1 && ctl) this.tether(seat, w);
+      p.update(dt, w, jump);
     }
     if (this.seats.length > 1) this.updateRevives(dt);
     if (this.pet) this.asSeat(this.pet.seat, () => this.pet.update(dt));
@@ -1148,16 +1172,31 @@ export class Run {
   }
 
   updateCamera(dt) {
-    const p = this.seats[0].player; // the local seat (framing everyone: session 5)
-    const k = this.camDist;
+    const p = this.seats[0].player; // solo: the hero; co-op: frame every hero (downed ones too: someone has to get them up)
+    let fx = p.x, fz = p.z, fy = p.ground + Math.max(0, p.y - p.ground) * 0.3, zoom = 1;
+    if (this.seats.length > 1) {
+      const ps = this.seats.map((s) => s.player);
+      fx = ps.reduce((a, q) => a + q.x, 0) / ps.length;
+      fz = ps.reduce((a, q) => a + q.z, 0) / ps.length;
+      fy = ps.reduce((a, q) => a + q.ground, 0) / ps.length;
+      const spread = 2 * Math.max(...ps.map((q) => Math.hypot(q.x - fx, q.z - fz)));
+      const want = Math.min(CAM_ZOOM_MAX, 1 + Math.max(0, spread - CAM_SPREAD0) * CAM_ZOOM_PER);
+      this.camZoom = (this.camZoom ?? 1) + (want - (this.camZoom ?? 1)) * Math.min(1, dt * 3);
+      this.camFx ??= fx; this.camFz ??= fz;
+      this.camFx += (fx - this.camFx) * Math.min(1, dt * 8);
+      this.camFz += (fz - this.camFz) * Math.min(1, dt * 8);
+      fx = this.camFx; fz = this.camFz; zoom = this.camZoom;
+    }
+    const k = this.camDist * zoom;
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.5);
     const s = this.shakeAmt;
     // follow the surface you're standing on, not every bit of jump height
-    this.camY += ((p.ground + Math.max(0, p.y - p.ground) * 0.3) - this.camY) * Math.min(1, dt * 6);
+    this.camY += (fy - this.camY) * Math.min(1, dt * 6);
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
     const D = 12.5 * k;
-    this.camera.position.set(p.x + sy * D + rand(-s, s), 14 * k + this.camY, p.z + cy * D + rand(-s, s));
-    this.camera.lookAt(p.x - sy * 1.5, 0.8 + this.camY, p.z - cy * 1.5);
+    this.camera.position.set(fx + sy * D + rand(-s, s), 14 * k + this.camY, fz + cy * D + rand(-s, s));
+    this.camera.lookAt(fx - sy * 1.5, 0.8 + this.camY, fz - cy * 1.5);
+    // the cutout stays on seat 0 (always visible); zoomed out, its area cutaway widens with the zoom
     setSeeThrough(this.camera, p.x, p.y + 1, p.z, k, p.ground);
   }
 

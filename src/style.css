@@ -595,6 +595,11 @@ details.kit-ov > summary b { color: var(--gold); }
 .seat-pick .card .ic { font-size: 30px; }
 .seat-pick .card .nm { font-size: 16px; }
 .seat-pick .sp-ctl { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.seat-pick .card.pad-hl { outline: 3px solid var(--seat, #58c4ff); outline-offset: 2px; transform: translateY(-4px); }
+.p2-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.p2-row .p2-heroes { display: flex; gap: 6px; flex-wrap: wrap; }
+.p2-row .p2-heroes button { font-size: 22px; width: 44px; height: 44px; border-radius: 12px; }
+.p2-row .p2-heroes button.sel { outline: 3px solid #ff8a3d; }
 .seat-pick .sp-ctl .btn { padding: 6px 10px; font-size: 13px; }
 .seat-pick .sp-ctl .btn.on { border-color: #ff4d4d; color: #ff8080; }
 .seat-pick.picklock .card, .seat-pick.picklock .btn { pointer-events: none; }

@@ -10,15 +10,24 @@
  *   LB / RB             previous / next hideout tab
  *   Start               pause / resume during a run
  *
+ * Co-op pick screen: each seat's own pad (seat 0 = first pad, seat 1 = its SeatInput,
+ * incl. the IJKL keyboard fallback) moves a highlight left/right in that seat's cards,
+ * A picks, X rerolls, Y banishes — for that seat only.
+ *
  * Works on whichever layer is on top: an open overlay wins over the hideout.
  * During a run with no overlay open the pad is left alone for movement.
  */
+import { SeatInput } from '../input.js';
+
 const LAYERS = ['#end', '#choice', '#pause', '#home'];
 const FOCUSABLE = 'button:not([disabled]), [data-nav]';
 const REPEAT_FIRST = 0.32, REPEAT_NEXT = 0.14;
 
 export class PadNav {
-  constructor({ onPause, onBack, input }) {
+  constructor({ onPause, onBack, input, getRun }) {
+    this.getRun = getRun;
+    this.pad0 = new SeatInput(input, 0, false); // seat 0's pad, for the co-op pick screen
+    this.hl = []; // co-op: highlighted card per seat
     this.onPause = onPause;
     this.onBack = onBack;
     this.input = input;
@@ -89,12 +98,14 @@ export class PadNav {
   }
 
   update(dt, inRun) {
+    const run = inRun ? this.getRun?.() : null;
+    if (run && run.seats.length > 1 && run.picking && !run.ended) this.coopPick(run, dt);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
     if (!pad) return;
     const b = pad.buttons.map((x) => x?.pressed);
     const edge = (i) => b[i] && !this.prev[i];
     const layer = this.layer();
-    const menuOpen = layer && (!inRun || layer.id !== 'home');
+    const menuOpen = layer && (!inRun || layer.id !== 'home') && !(layer.id === 'choice' && run?.seats.length > 1);
 
     if (edge(9)) { this.onPause?.(); this.setActive(true); }
     if (!menuOpen) {
@@ -146,6 +157,29 @@ export class PadNav {
     }
     this.lastLayer = layer.id;
     this.prev = b;
+  }
+
+  /** Co-op pick screen: every seat drives its own panel with its own controller. */
+  coopPick(run, dt) {
+    this.pad0.poll();
+    run.seats.forEach((seat, i) => {
+      const src = i === 0 ? this.pad0 : seat.input;
+      const m = src?.menu?.(dt);
+      const panel = document.querySelector(`#choice-cards .seat-pick[data-seat="${i}"]`);
+      const cards = seat.choice && panel ? [...panel.querySelectorAll('.sp-cards .card')] : [];
+      if (!cards.length) return;
+      if (this.hl[i]?.choice !== seat.choice) this.hl[i] = { choice: seat.choice, k: 0 };
+      const h = this.hl[i];
+      if (m?.dir) h.k = (h.k + m.dir + cards.length) % cards.length;
+      h.k = Math.min(h.k, cards.length - 1);
+      cards.forEach((c, k) => c.classList.toggle('pad-hl', k === h.k));
+      if (!m) return;
+      if (m.a) {
+        cards[h.k].click();
+        if (i === 0) this.input?.blockPadJump(); else seat.input.blockJump?.();
+      } else if (m.x) run.reroll(false, seat);
+      else if (m.y) run.toggleBanish(seat);
+    });
   }
 
   step(dir, layer) {
