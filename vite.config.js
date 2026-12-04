@@ -34,9 +34,32 @@ const runLog = () => ({
   },
 });
 
+/** Dev only: thugrats.smoke({save: true}) POSTs its results here; they become docs/coop-baseline.json (src/dev/smoke.js). */
+const smokeBaseline = () => ({
+  name: 'thugrats-smoke',
+  configureServer(server) {
+    server.middlewares.use('/__smoke', (req, res) => {
+      if (req.method !== 'POST') { res.statusCode = 405; return res.end(); }
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        try {
+          JSON.parse(body);
+          fs.mkdirSync(path.resolve('docs'), { recursive: true });
+          fs.writeFileSync(path.resolve('docs/coop-baseline.json'), body.endsWith('\n') ? body : `${body}\n`);
+          res.end(JSON.stringify({ file: 'docs/coop-baseline.json' }));
+        } catch (e) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: String(e) }));
+        }
+      });
+    });
+  },
+});
+
 export default defineConfig({
   base: './',
-  plugins: [runLog()],
+  plugins: [runLog(), smokeBaseline()],
   define: { __BUILD__: JSON.stringify(build) },
   build: { target: 'esnext' },
   esbuild: { target: 'esnext' },

@@ -23,7 +23,11 @@ export function setVolume(v) {
   if (master) master.gain.value = v * 0.6;
 }
 
-const ready = () => ctx && ctx.state === 'running';
+let silenced = false;
+/** Dev smoke runs: no sounds (they read real time and Math.random, which would break seeding). */
+export function silenceSfx(on) { silenced = !!on; }
+
+const ready = () => !silenced && ctx && ctx.state === 'running';
 
 function tone(type, f0, f1, dur, peak, when = 0) {
   const t = ctx.currentTime + when;

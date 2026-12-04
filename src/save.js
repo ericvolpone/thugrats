@@ -44,8 +44,10 @@ function load() {
 }
 
 let data = load();
+let sandboxed = false; // dev smoke runs: an in-memory profile that is never written
 
 function write() {
+  if (sandboxed) return;
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
   } catch { /* private mode etc. */ }
@@ -212,4 +214,11 @@ export const Save = {
     write();
   },
   write,
+  /** Dev only (smoke runs): use `profile` in memory, never written; returns a restore function. */
+  sandbox(profile) {
+    const old = data, wasSandboxed = sandboxed;
+    data = profile;
+    sandboxed = true;
+    return () => { data = old; sandboxed = wasSandboxed; };
+  },
 };

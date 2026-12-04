@@ -130,5 +130,6 @@ window.thugrats = {
   exportRuns: () => exportRuns(),         // download them as one JSON file
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac
   touch: IS_TOUCH,
+  smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId) => transition(() => startRun(hero, mapId, diff)),
 };

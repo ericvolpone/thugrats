@@ -1,0 +1,327 @@
+/**
+ * Smoke runs: a fixed set of seeded, headless single-player runs that prove the
+ * game isn't fundamentally broken, and a baseline to compare refactors against.
+ *
+ *   await thugrats.smoke()                 run the set, log a table, return {rows, results, json}
+ *   await thugrats.smoke({compare: true})  ...and flag numbers that moved >10% from docs/coop-baseline.json
+ *   await thugrats.smoke({save: true})     ...and write them to docs/coop-baseline.json (dev server only)
+ *   await thugrats.smoke({download: true}) ...or download them as coop-baseline.json
+ *   await thugrats.smoke({only: [0, 3]})   just some of the runs (by index)
+ *
+ * Every run: Math.random is a seeded PRNG (swapped in only while the run steps,
+ * restored in a finally), fixed step 1/30, a fresh in-memory profile (no talents,
+ * gear or Rep upgrades; nothing is written to the real save), sounds off, a bot that
+ * walks to ready Crime Titan altars / nearby pickups / a slow circle, and
+ * deterministic card picks (first card in the planned build, else the first card).
+ */
+import { heroById } from '../heroes/index.js';
+import { mapById, DIFFICULTIES } from '../data/maps.js';
+import { Run } from '../game/run.js';
+import { Save } from '../save.js';
+import { silenceSfx } from '../audio.js';
+import { mobGeometry, propGeometry } from '../assets/models.js';
+import { MOBS, BOSSES } from '../data/mobs.js';
+import { zoneTexture, ZONE_LOOK } from '../game/zoneTex.js';
+import { seeThroughMaterial } from '../game/seeThrough.js';
+import { Sprite } from 'three';
+
+const baselineFile = import.meta.glob('../../docs/coop-baseline.json', { eager: true, import: 'default' });
+const BASELINE = Object.values(baselineFile)[0] ?? null;
+
+const DT = 1 / 30;
+const CHUNK = 600; // steps between yields to the browser (Math.random is restored while yielded)
+const TOL = 0.1;   // compare: flag anything that moved more than 10%
+
+/** Planned builds (the start ability plus four), used for deterministic picks. */
+const BUILDS = {
+  lenny: ['pistol', 'tommy', 'racket', 'goon', 'driveby'],
+  tony: ['haymaker', 'ground_pound', 'bottle', 'lariat', 'folding_chair'],
+  boom: ['dynamite_stick', 'pipe_bomb', 'napalm', 'firecrackers', 'rockets'],
+  ghost: ['shadow_step', 'knives', 'poison_dart', 'caltrops', 'shuriken'],
+  babyface: ['rifle', 'double_tap', 'ricochet', 'uzi', 'sawed_off'],
+  prof: ['pudding_blaster', 'tesla', 'freeze_ray', 'acid_rain', 'drones'],
+};
+
+const D = Object.fromEntries(DIFFICULTIES.map((d, i) => [d.id, i]));
+
+/** The fixed set. god = hero can't be hurt; long = must see a Crime Titan spawn. */
+export const SMOKE_RUNS = [
+  { hero: 'lenny', map: 'little_italy', diff: 'normal', secs: 300, god: true, long: true, seed: 101 },
+  { hero: 'ghost', map: 'the_docks', diff: 'normal', secs: 240, god: false, seed: 102 },
+  { hero: 'boom', map: 'casino_row', diff: 'normal', secs: 300, god: true, long: true, seed: 103 },
+  { hero: 'lenny', map: 'chinatown', diff: 'normal', secs: 240, god: false, seed: 104 },
+  { hero: 'babyface', map: 'coney_island', diff: 'normal', secs: 300, god: true, long: true, seed: 105 },
+  { hero: 'prof', map: 'the_heights', diff: 'normal', secs: 240, god: false, seed: 106 },
+  { hero: 'ghost', map: 'the_heights', diff: 'normal', secs: 300, god: true, long: true, seed: 107 },
+  { hero: 'tony', map: 'little_italy', diff: 'vendetta', secs: 180, god: false, seed: 108 },
+];
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const freshProfile = () => ({
+  v: 3, heroes: Object.fromEntries(Object.entries(BUILDS).map(([id, build]) => [id, {
+    level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, build: [...build], runs: 0, bestKills: 0,
+  }])),
+  clears: {}, rep: 0, repTotal: 0, account: {}, settings: { sfx: 0, music: 0, shake: true },
+});
+
+const noop = () => {};
+const stubUi = () => new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : noop) });
+
+/** Bot controls: walk to a ready titan altar, else the nearest pickup, else a slow circle,
+ *  while stepping away from thugs that get close. Stuck against a wall for a second:
+ *  sidestep (alternating sides) and hop for a moment. */
+function botInput(getRun) {
+  const st = { sx: 0, sz: 0, sampleT: 0, detourUntil: -1, side: 1, jump: false };
+  const move = () => {
+    const r = getRun();
+    if (!r) return { x: 0, y: 0 };
+    const p = r.player;
+    let tx = null, tz = null;
+    const t = r.titans.find((tt) => tt.state === 'ready');
+    if (t) [tx, tz] = t.pos;
+    else {
+      let best = 30 * 30;
+      for (const list of [r.pickups.gems, r.pickups.coins, r.pickups.chests]) {
+        for (const g of list) {
+          const d = (g.x - p.x) ** 2 + (g.z - p.z) ** 2;
+          if (d < best) { best = d; tx = g.x; tz = g.z; }
+        }
+      }
+      if (tx == null) { const a = r.time * 0.12; tx = Math.sin(a) * 25; tz = Math.cos(a) * 25; }
+    }
+    let dx = tx - p.x, dz = tz - p.z;
+    let len = Math.hypot(dx, dz);
+    if (len > 0.3) { dx /= len; dz /= len; } else { dx = 0; dz = 0; }
+    // stuck check, once a second
+    if (r.time >= st.sampleT + 1) {
+      if (len > 2 && Math.hypot(p.x - st.sx, p.z - st.sz) < 1 && r.time >= st.detourUntil) {
+        st.detourUntil = r.time + 1.5;
+        st.side = -st.side;
+      }
+      st.sx = p.x; st.sz = p.z; st.sampleT = r.time;
+    }
+    st.jump = r.time < st.detourUntil;
+    if (st.jump) [dx, dz] = [-dz * st.side + dx * 0.3, dx * st.side + dz * 0.3];
+    for (const m of r.mobs.list) {
+      if (m.dead) continue;
+      const ax = p.x - m.x, az = p.z - m.z, d2 = ax * ax + az * az;
+      if (d2 > 36 || d2 < 1e-4) continue;
+      const d = Math.sqrt(d2), w = (6 - d) / 6 / d;
+      dx += ax * w * 1.5; dz += az * w * 1.5;
+    }
+    len = Math.hypot(dx, dz);
+    if (len < 0.05) return { x: 0, y: 0 };
+    dx /= len; dz /= len;
+    // the Run turns screen-relative input by the camera yaw; this matrix is its own inverse
+    const sy = Math.sin(r.camYaw), cy = Math.cos(r.camYaw);
+    return { x: dx * cy - dz * sy, y: -dx * sy - dz * cy };
+  };
+  return { move, turn: () => 0, jump: () => st.jump, signature: () => false };
+}
+
+function pickCard(r, plan) {
+  const cards = r.choice.cards ?? [];
+  const idOf = (c) => (c.type === 'newAbility' ? c.def?.id : c.type === 'abilityUp' ? c.ability?.def?.id : null);
+  return cards.find((c) => plan.includes(idOf(c))) ?? cards[0] ?? null;
+}
+
+/**
+ * Three.js gives every new mesh / geometry / material / texture a UUID drawn from
+ * Math.random. Shared caches (mob and prop geometry, zone textures, the see-through
+ * world materials, three's own shared Sprite geometry) are built the
+ * first time something needs them, so on the first runs after a page load those
+ * draws would come out of the seeded stream and shift everything after them.
+ * Build them all up front, with the real Math.random, before any seeded run.
+ */
+let warmed = false;
+function warmCaches() {
+  if (warmed) return;
+  warmed = true;
+  const models = new Set(['pet_bulldog', ...Object.values(MOBS).map((d) => d.model), ...Object.values(BOSSES).map((d) => d.model)]);
+  for (const id of models) { try { mobGeometry(id); } catch { /* not every def has its own model */ } }
+  try { propGeometry('car'); } catch { /* none */ }
+  for (const kind of Object.keys(ZONE_LOOK)) zoneTexture(kind);
+  seeThroughMaterial(false);
+  seeThroughMaterial(true);
+  new Sprite(); // three builds the geometry all sprites share on the first one
+}
+
+const nextFrame = () => new Promise((res) => setTimeout(res, 0));
+
+async function smokeRun(spec, opts = {}) {
+  const hero = heroById(spec.hero);
+  const plan = BUILDS[spec.hero];
+  const seeded = mulberry32(spec.seed);
+  let calls = 0;
+  const trace = opts.trace ? [] : null; // debugging repeats: Math.random calls made by each step
+  const hist = opts.hist ? {} : null;    // ...and who made calls number hist[0]..hist[1]
+  const rng = () => {
+    calls++;
+    if (calls === opts.stackAt) console.log('[smoke] random call', calls, new Error().stack);
+    if (hist && calls >= opts.hist[0] && calls <= opts.hist[1]) {
+      const where = new Error().stack.split('\n').slice(2).filter((l) => l.includes('/src/') && !l.includes('/dev/smoke')).slice(0, 3)
+        .map((l) => l.replace(/^\s*at /, '').replace(/https?:\/\/[^/]+\/|\?[^:]*/g, '')).join(' < ');
+      hist[where] = (hist[where] ?? 0) + 1;
+    }
+    return seeded();
+  };
+  const realRandom = Math.random;
+  const out = {
+    name: `${spec.hero}@${spec.map}/${spec.diff}${spec.god ? ' god' : ''}`,
+    hero: spec.hero, map: spec.map, diff: spec.diff, god: spec.god, seed: spec.seed,
+    secs: 0, died: false, ended: null, level: 1, kills: 0, gold: 0, xp: 0, bossKills: 0, titans: 0, abilities: [], dmg: {}, errors: [],
+  };
+  let r = null, xp = 0, picks = 0, steps = 0, diedAt = null;
+  const restoreSave = Save.sandbox(freshProfile());
+  silenceSfx(true);
+  try {
+    Math.random = rng;
+    try {
+      r = new Run({ hero, map: mapById(spec.map), diff: D[spec.diff], input: botInput(() => r), ui: stubUi() });
+      if (spec.god) r.hurtPlayer = () => {};
+      // end without touching the save / run log / end screen
+      r.end = (outcome = 'quit') => { if (!r.ended) { r.ended = true; out.ended = outcome; } };
+      const addXp = r.addXp.bind(r);
+      r.addXp = (v, raw = false) => { if (!raw) xp += v * r.stats.xpGain; addXp(v, raw); };
+    } finally { Math.random = realRandom; }
+
+    const total = Math.round(spec.secs / DT);
+    while (steps < total && !r.ended && out.errors.length === 0) {
+      Math.random = rng;
+      try {
+        for (let i = 0; i < CHUNK && steps < total && !r.ended; i++) {
+          if (r.choice) {
+            r.choice.lockUntil = 0;
+            r.choice.banishing = false;
+            r.choose(pickCard(r, plan));
+            picks++;
+          }
+          r.update(DT);
+          steps++;
+          trace?.push(calls);
+          if (r.player.dead && diedAt == null) diedAt = r.time;
+        }
+      } catch (e) {
+        out.errors.push(`${e.message} @${steps}`);
+        console.error('[smoke]', out.name, e);
+      } finally { Math.random = realRandom; }
+      await nextFrame();
+    }
+  } catch (e) {
+    out.errors.push(`setup: ${e.message}`);
+    console.error('[smoke]', out.name, e);
+  } finally {
+    Math.random = realRandom;
+    silenceSfx(false);
+    restoreSave();
+  }
+  if (r) {
+    out.secs = Math.round(r.time * 10) / 10;
+    out.died = !!r.player.dead;
+    out.diedAt = diedAt == null ? null : Math.round(diedAt * 10) / 10;
+    out.level = r.level;
+    out.kills = r.kills;
+    out.gold = Math.round(r.goldTotal);
+    out.xp = Math.round(xp);
+    out.bossKills = r.bossKills;
+    out.titans = r.titans.filter((t) => t.state !== 'locked' && t.state !== 'ready').length;
+    out.abilities = r.abilities.map((a) => a.def.id);
+    out.dmg = Object.fromEntries(Object.entries(r.dmgBy).map(([k, v]) => [k, Math.round(v)]).sort((a, b) => b[1] - a[1]));
+    out.picks = picks;
+    if (trace) out.trace = trace;
+    if (hist) out.hist = hist;
+    try { r.dispose(); } catch (e) { out.errors.push(`dispose: ${e.message}`); }
+  }
+  out.fails = checks(spec, out);
+  return out;
+}
+
+function checks(spec, o) {
+  const f = [];
+  if (o.errors.length) f.push(`exceptions: ${o.errors.join('; ')}`);
+  if (!(o.kills > 0)) f.push('no kills');
+  if (!(o.level >= 3)) f.push(`level ${o.level} < 3`);
+  if (!(o.gold > 0)) f.push('no gold picked up');
+  if (!(o.xp > 0)) f.push('no XP picked up');
+  const dealt = Object.values(o.dmg).filter((v) => v > 0).length;
+  if (dealt < 2) f.push(`only ${dealt} damage source(s)`);
+  if (spec.long && !(o.titans > 0)) f.push('no Crime Titan spawned');
+  if (spec.god && o.died) f.push('unkillable hero died');
+  if (o.died && o.ended !== 'died') f.push('died but the run never ended');
+  if (!o.died && o.secs < spec.secs - 1) f.push(`stopped early at ${o.secs}s`);
+  return f;
+}
+
+const NUMS = ['secs', 'level', 'kills', 'gold', 'xp', 'bossKills', 'titans'];
+
+/** Differences from the baseline: numbers moved >10%, flags flipped, abilities / meter lines changed. */
+export function compareRuns(results, base = BASELINE) {
+  if (!base) return ['no baseline (docs/coop-baseline.json) to compare with'];
+  const diffs = [];
+  const moved = (a, b) => Math.abs(a - b) > TOL * Math.max(Math.abs(a), Math.abs(b), 1);
+  for (const o of results) {
+    const b = base.results.find((x) => x.name === o.name && x.seed === o.seed);
+    if (!b) { diffs.push(`${o.name}: not in the baseline`); continue; }
+    for (const k of NUMS) if (moved(o[k], b[k])) diffs.push(`${o.name}: ${k} ${b[k]} → ${o[k]}`);
+    if (o.died !== b.died) diffs.push(`${o.name}: died ${b.died} → ${o.died}`);
+    const ab = (x) => [...x].sort().join(',');
+    if (ab(o.abilities) !== ab(b.abilities)) diffs.push(`${o.name}: abilities ${b.abilities.join(',')} → ${o.abilities.join(',')}`);
+    for (const k of new Set([...Object.keys(o.dmg), ...Object.keys(b.dmg)])) {
+      if (moved(o.dmg[k] ?? 0, b.dmg[k] ?? 0)) diffs.push(`${o.name}: dmg[${k}] ${b.dmg[k] ?? '—'} → ${o.dmg[k] ?? '—'}`);
+    }
+  }
+  return diffs;
+}
+
+export async function smoke(opts = {}) {
+  const started = performance.now();
+  warmCaches();
+  const set = SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
+  const results = [];
+  for (const spec of set) {
+    const o = await smokeRun(spec, opts);
+    results.push(o);
+    console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'}`);
+  }
+  const rows = results.map((o) => ({
+    run: o.name, secs: o.secs, died: o.died ? `@${o.diedAt}` : '', lvl: o.level, kills: o.kills, gold: o.gold, xp: o.xp,
+    bosses: o.bossKills, titans: o.titans, abil: o.abilities.length, dmgLines: Object.keys(o.dmg).length,
+    top: Object.entries(o.dmg).slice(0, 2).map(([k, v]) => `${k} ${v}`).join(', '), ok: o.fails.length ? '✗' : '✓',
+  }));
+  console.table(rows);
+  const fails = results.flatMap((o) => o.fails.map((f) => `${o.name}: ${f}`));
+  if (fails.length) console.error(`[smoke] ${fails.length} check(s) FAILED\n${fails.join('\n')}`);
+  else console.log('[smoke] all checks passed');
+  let diffs = null;
+  if (opts.compare) {
+    diffs = compareRuns(results);
+    if (diffs.length) console.warn(`[smoke] ${diffs.length} difference(s) from the baseline\n${diffs.join('\n')}`);
+    else console.log('[smoke] matches the baseline (within 10%)');
+  }
+  const secs = Math.round((performance.now() - started) / 100) / 10;
+  const json = JSON.stringify({ note: 'thugrats.smoke() baseline: see docs/coop-phase1.md', results }, null, 1);
+  if (opts.save) {
+    try {
+      const res = await fetch('/__smoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+      console.log('[smoke] baseline saved', await res.json());
+    } catch (e) { console.warn('[smoke] could not save the baseline (dev server only)', e); }
+  }
+  if (opts.download) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = 'coop-baseline.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const report = { ok: fails.length === 0 && !(diffs?.length), fails, diffs, rows, results, json, secs };
+  window.__smoke = report;
+  return report;
+}
