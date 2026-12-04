@@ -31,6 +31,11 @@ export class HomeScreen {
     this.p2 = null;
     this.p2Open = false;
     this.p2Keys = false;
+    // online co-op lobby (src/net/lobby.js, loaded on demand): null when not hosting / joining
+    this.lobby = null;
+    this.netOpen = null; // 'join' while the code box is showing
+    this.netBusy = false;
+    this.netError = null;
     const repaint = () => { if (this.tab === 'play' && !this.root.classList.contains('hidden')) this.render(); };
     addEventListener('gamepadconnected', repaint);
     addEventListener('gamepaddisconnected', repaint);
@@ -79,6 +84,9 @@ export class HomeScreen {
   setHero(id) {
     const h = heroById(id);
     if (!h || h.locked) return;
+    if (this.lobby && this.lobby.role === 'host' && id !== this.heroId && !this.lobby.setHero(id)) { sfx('warn'); this.netError = `${h.name} is taken by a guest.`; this.render(); return; }
+    if (this.lobby) this.netError = null;
+    if (this.lobby && this.lobby.role === 'guest' && id !== this.heroId) this.lobby.pickHero(id);
     this.heroId = id;
     Save.data.lastHero = id;
     Save.write();
@@ -239,7 +247,125 @@ export class HomeScreen {
       : this.p2Open ? 'Pick player 2\'s hero.' : 'A second controller is connected: add a second hero for couch co-op.'));
   }
 
+  /** Online co-op: Host online / Join, then the lobby (code, players with hero + ping, Start / Leave). */
+  renderNet(body, h) {
+    const box = el('div', 'net-box');
+    body.appendChild(box);
+    const L = this.lobby;
+    const err = (msg) => { if (msg) box.appendChild(el('div', 'net-err', msg)); };
+    if (!L) {
+      const row = el('div', 'net-row');
+      const hostB = el('button', 'btn small', '🌐 Host online');
+      hostB.disabled = this.netBusy;
+      hostB.onclick = () => { sfx('click'); this.netGo(() => this.netLib().then(({ Lobby }) => Lobby.host({ heroId: this.heroId }))); };
+      const joinB = el('button', `btn ghost small ${this.netOpen === 'join' ? 'on' : ''}`, '🔑 Join');
+      joinB.disabled = this.netBusy;
+      joinB.onclick = () => { sfx('click'); this.netOpen = this.netOpen === 'join' ? null : 'join'; this.netError = null; this.render(); };
+      row.append(hostB, joinB);
+      if (this.netBusy) row.appendChild(el('span', 'note', 'Connecting…'));
+      box.appendChild(row);
+      if (this.netOpen === 'join' && !this.netBusy) {
+        const jr = el('div', 'net-row');
+        const inp = document.createElement('input');
+        Object.assign(inp, { className: 'net-code', maxLength: 7, placeholder: 'CODE', autocomplete: 'off', spellcheck: false });
+        inp.dataset.nav = '';
+        const go = el('button', 'btn small', 'Join');
+        go.onclick = () => {
+          sfx('click');
+          const code = inp.value;
+          this.netGo(() => this.netLib().then(({ Lobby }) => Lobby.join(code, { heroId: this.heroId })));
+        };
+        inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go.click(); });
+        jr.append(inp, go);
+        box.appendChild(jr);
+        requestAnimationFrame(() => { if (document.activeElement?.tagName !== 'BUTTON') inp.focus(); });
+      }
+      err(this.netError);
+      return true;
+    }
+    const host = L.role === 'host';
+    const status = {
+      open: L.players.length > 1 ? 'Ready when you are.' : 'Waiting for friends: send them the code.',
+      searching: 'Looking for the host…', connecting: 'Connecting…', joined: 'In the lobby. Waiting for the host to start.',
+      rejected: L.error === 'full' ? 'That lobby is full (4 players).' : `${heroById(this.heroId)?.name ?? this.heroId} is taken: pick another hero.`,
+      hostLeft: 'The host left.', notFound: L.error, started: 'The host started! (Online runs arrive in the next update.)', closed: 'Left the lobby.',
+    }[L.status] ?? L.status;
+    const head = el('div', 'net-head', `<span class="net-label">${host ? 'Hosting' : 'Joined'} · room code</span><span class="net-codeview">${L.code}</span>`);
+    box.appendChild(head);
+    box.appendChild(el('div', 'note', status));
+    const list = el('div', 'net-players');
+    for (const p of L.players) {
+      const hh = heroById(p.heroId);
+      const me = p.id === L.selfId;
+      list.appendChild(el('div', `net-player ${me ? 'me' : ''}`, `<span class="np-icon">${hh?.icon ?? '👶'}</span><span class="np-name">${hh?.name ?? p.heroId}${me ? ' <i>(you)</i>' : ''}</span><span class="np-ping"></span>`));
+    }
+    this.netSig = this.lobbySig(L);
+    this.netPings(list);
+    if (L.players.length) box.appendChild(list);
+    if (L.status === 'rejected' && L.error === 'hero') {
+      const row = el('div', 'p2-row');
+      const heroes = el('div', 'p2-heroes');
+      for (const hh of HEROES) {
+        if (hh.locked || L.taken.includes(hh.id)) continue;
+        const b = el('button', '', hh.icon ?? '👶');
+        b.title = hh.name;
+        b.onclick = () => { sfx('select'); this.setHero(hh.id); };
+        heroes.appendChild(b);
+      }
+      row.append(el('b', '', 'Pick:'), heroes);
+      box.appendChild(row);
+    }
+    const row = el('div', 'net-row');
+    if (host) {
+      const start = el('button', 'btn small', '▶ Start');
+      start.disabled = L.players.length < 2;
+      start.title = 'Starts the online run (for now: logs the lobby to the console)';
+      start.onclick = () => { sfx('select'); const st = L.start(); this.onNetStart?.(st); }; // session 2 hooks onNetStart
+      row.appendChild(start);
+    }
+    const leave = el('button', 'btn ghost small', ['hostLeft', 'notFound', 'closed'].includes(L.status) ? '✖ Close' : '✖ Leave');
+    leave.onclick = () => { sfx('click'); this.netLeave(); };
+    row.appendChild(leave);
+    if (host) row.appendChild(el('button', 'btn ghost small', '📋 Copy code')).onclick = () => { sfx('click'); navigator.clipboard?.writeText(L.code).catch(() => {}); };
+    box.appendChild(row);
+    err(this.netError);
+    return false; // in a lobby: no map list (online runs start from the lobby)
+  }
+  /** What the lobby panel shows, minus pings (those are patched in place so buttons don't get rebuilt every ping). */
+  lobbySig(L) { return JSON.stringify([L.status, L.error, L.code, L.taken, L.players.map((p) => [p.id, p.heroId])]); }
+  netPings(list = this.root.querySelector('.net-players')) {
+    const L = this.lobby;
+    if (!L || !list) return;
+    L.players.forEach((p, i) => {
+      const span = list.children[i]?.querySelector('.np-ping');
+      if (!span) return;
+      span.textContent = p.host ? 'host' : p.ping == null ? '…' : `${p.ping} ms`;
+      span.classList.toggle('bad', p.ping > 150);
+    });
+  }
+  netLib() { return import('../net/lobby.js'); }
+  /** Make / join a lobby (fn resolves to a Lobby), keeping the Play tab in step with it. */
+  async netGo(fn) {
+    this.netBusy = true; this.netError = null; this.render();
+    try {
+      const L = await fn();
+      this.lobby = L;
+      this.netOpen = null;
+      L.onChange(() => {
+        if (this.lobby !== L) return;
+        if (this.lobbySig(L) === this.netSig) this.netPings(); else this.repaintPlay();
+      });
+      if (typeof window !== 'undefined') console.log(`[net] ${L.role} · code ${L.code} · id ${L.selfId}`);
+    } catch (e) {
+      console.warn('[net]', e);
+      this.netError = `Couldn't connect: ${e.message ?? e}`;
+    } finally { this.netBusy = false; this.render(); }
+  }
+  netLeave() { const L = this.lobby; this.lobby = null; this.netError = null; L?.leave(); this.render(); }
+  repaintPlay() { if (this.tab === 'play' && !this.root.classList.contains('hidden')) this.render(); }
+
   renderPlay(body, h) {
+    if (!this.renderNet(body, h)) return;
     this.renderP2(body, h);
     const prof = Save.hero(h.id);
     if (prof.asc > 0) {

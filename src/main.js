@@ -140,6 +140,16 @@ window.thugrats = {
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
   // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)
   p2: (on = true) => { home.p2Keys = on; home.render(); return on; },
+  // online co-op (docs/coop-phase2.md): the same lobby as the Play tab's Host online / Join
+  net: {
+    host: () => home.netGo(() => home.netLib().then(({ Lobby }) => Lobby.host({ heroId: home.heroId }))).then(() => home.lobby?.code),
+    join: (code) => home.netGo(() => home.netLib().then(({ Lobby }) => Lobby.join(code, { heroId: home.heroId }))).then(() => home.lobby?.status ?? home.netError),
+    lobby: () => { const L = home.lobby; if (!L) return null; console.table(L.players); return { role: L.role, code: L.code, status: L.status, error: L.error, selfId: L.selfId, players: L.players }; },
+    start: () => home.lobby?.start(),
+    leave: () => home.netLeave(),
+    hero: (id) => home.setHero(id),
+  },
+  netTest: (opts) => import('./net/netTest.js').then((m) => m.netTest(opts)), // lobby over the in-memory loopback
 };
 // dev: print the run's seats (co-op heroes) and which one is active
 if (import.meta.env.DEV) {

@@ -1,7 +1,37 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "thugrats", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5174"], "port": 5174 },
-    { "name": "thugrats-coop", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5181", "--strictPort"], "port": 5181 }
+    {
+      "name": "thugrats",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5174"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "thugrats-coop",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5181",
+        "--strictPort"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "thugrats-online",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5191",
+        "--strictPort"
+      ],
+      "port": 5191
+    }
   ]
 }
