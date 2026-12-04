@@ -100,3 +100,155 @@ Read `docs/coop-phase1.md` first, especially the Session 5 "Ready for phase 2" l
 - `npx vite build` passes. Trystero is its own chunk (`dist-*.js`, 156 kB / 57 kB gz), loaded only from `transport.js` via `lobby.js`. Both of those are dynamic imports from the Play tab buttons, and none of them are in the startup modulepreloads.
 
 **Left for session 2:** `onNetStart` → host Run with remote seats from the lobby profiles, `NetInput`, pick messages, the snapshot/event stream, and `thugrats.smoke({net: true})`. Also decide map/difficulty selection for online runs (currently the host's Start has no map; suggest the host keeps the map list and a difficulty button doubles as Start while in a lobby).
+
+### Session 2: host side, remote seats, snapshots, events (branch `claude/online-2-0a2ed9`)
+**Built**
+- **Starting an online run (Play tab, `home.js`).** While hosting, the map list stays visible and the lobby's ▶ Start button is gone. Any difficulty button starts the online run, using the host's hero unlocks. It needs at least one guest; with none it shows a hint and doesn't start. The couch-P2 row is hidden in a lobby. A guest sees "Waiting for host to pick a map", then "The host started the run!".
+- **`home.onNetStart(state, mapId, diff)`** (`main.js`) calls `startRun` with the host's hero, then `NetHost.start(run, lobby.t, state.players, {mapId, diff})`. `goHome` calls `run.net.close()`. Retry on an online run goes home. The main loop calls `run.net?.tick(dt)` after `run.update`, also while paused, so guests still see their cards.
+- **`src/net/host.js`.**
+  - `addRemoteSeat` puts `Save.sandbox(profile)` around `run.addSeat(hero, {input: new NetInput(run)})`, then sets `seat.profile` and `seat.peer`.
+  - Seat 0 is the host.
+  - `run.net = netHost`. When it is null (solo and couch), every hook is a no-op.
+- **`NetInput`** has the `SeatInput` shape: `move/jump/signature/blockJump/menu/poll`.
+  - The guest sends its move direction in **world space**. `move()` undoes `run.camYaw`, because the Run turns the stick by the host camera's yaw, so the host turning its camera doesn't steer the guests.
+  - Buttons are edge counters. `poll()` turns at most one pending press per button into this frame's edge, so no press is lost between messages.
+  - After about 45 frames without input, the seat stands still.
+- **`src/net/guest.js`** (no renderer yet). `NetGuest(t)` is created when you join a lobby (`home.netGuest`).
+  - It decodes every `snap` into a `SnapshotDecoder` and logs size, KB/s, mob count and its own seat every 5 s.
+  - It has `input(wx, wz, held)`, `press(k)`, `pick(i)`, `reroll()`, `banish()`, `me()` and `choice()`.
+  - Dev helpers: `thugrats.net.fakeInput(on)` makes the guest walk in a circle and hop every 3 s. Also `thugrats.net.guest()`, `thugrats.net.host_()` (the NetHost) and `thugrats.net.bw()`.
+- **Loopback (`transport.js`)**:
+  - Each sender→receiver pair now **stays in order**, like an ordered RTCDataChannel. Before this, jitter reordered messages, which breaks delta snapshots.
+  - `manual: true` adds a virtual clock (`hub.tick(ms)`, `hub.now`), so sim-speed tests are deterministic.
+  - `netTest` is unchanged and still passes.
+
+**Messages** (guest → host). The host acts only for the sender's own seat.
+- `in`: `[q, wx, wz, held, nA, nX, nY, nL, nR]`, about 30/s.
+  - `q` is a sequence number: stale or out-of-order messages are dropped.
+  - `wx, wz` is the world-space move ×100. Its length is clamped to 1.
+  - `held` is the button bits, `1 << BTN.*` with `BTN = {a: 0, x: 1, y: 2, l: 3, r: 4}`.
+  - `n*` are the total presses so far.
+  - A = jump / card confirm, Y = signature / banish on the pick screen, X = reroll, L/R = card left/right. Same meanings as `SeatInput`.
+- `pick {n, i}`, `reroll {n}`, `banish {n}`:
+  - `n` is the choice id from the snapshot (`S[seat].ch.n`). The host ignores the message if that card set is gone: a late or repeated click can't hit the next set.
+  - `i = -1` skips for gold.
+  - These call `run.choose(card, seat)`, `run.reroll(false, seat)` and `run.toggleBanish(seat)`. The real-time pick lock (`PICK_LOCK_MS`) still applies, so a guest pick that arrives too early is ignored: send it again.
+- `resync {}`: the guest's stream broke. The next snapshot is a key frame.
+
+**Host → guests**
+- `begin {map, diff, seed, host, rate: 15, seats: [{i, peer, heroId, name}]}`, sent once.
+- `snap`, about 15/s, broadcast: one encoder serves every guest.
+
+**Snapshot layout** (`src/net/snapshot.js`; session 3 decodes it with `SnapshotDecoder`). `snap = {q, f?, b, j?, eb?, e?, s?}`:
+- `q`: sequence number. `f: 1` marks a key frame: the first snapshot, and after a `resync`. There are no periodic key frames, because the channel is ordered and reliable.
+- `s`: newly interned strings, `{index: string}`. Type keys, hero ids, colours, sfx names and zone kinds are sent once and referenced by index from then on.
+- `b`: base64 of the binary tables, in this order: `run, seats, mobs, pickups, tele, objs`.
+  - Each table: `uv reset` (1 = clear first), then
+    - `uv nNew × [uv idΔ, sv static…, sv dynamic…]`;
+    - `uv nUpd × [uv idΔ, uv mask, sv Δ for each set bit]`;
+    - `uv nGone × [uv idΔ]`.
+  - `uv` = unsigned LEB128 varint; `sv` = zigzag varint.
+  - Ids are sorted ascending and delta-coded within each list (`p` restarts at 0 per list).
+  - If an entity's static fields change, it is resent as new.
+  - Units: positions in **cm**; angles in 1/256 of a turn (deltas may wrap past 0–255: take them mod 256).
+  - Fields:
+    - `run` (id 0): dyn `[time×10, level, xp, xpNext, gold, kills, contracts]`.
+    - `seats` (id = seat index): static `[hero str]`; dyn `[x, z, y, facing, hp, maxHp, shield, flags, reviveT×100, res, moveFacing]`. Flags `SEAT_F`: dead 1, downed 2, moving 4, grounded 8, aiming 16.
+    - `mobs` (id = `m.id`, which mobs already had): static `[type str, tier (0 thug, 1 elite, 2 boss, 3 Crime Titan), scale×100]`; dyn `[x, z, y, facing, hp/maxHp×255 (0 = dead), flags]`. Flags `MOB_F`: burn 1, root/frozen 2, slow 4, dead/dying 8, fear 16, windup 32, flash 64.
+      - **Deadband:** x/z/y ±3 cm and facing ±4/256. The guest keeps the last value, so crowded thugs jiggling don't cost bytes.
+      - A dying mob stays in the table with flag dead until its corpse is removed.
+    - `pickups` (ids given by the encoder, a WeakMap): static `[kind str: gem | coin | chest | special kind]`; dyn `[x, z, y, value]`. Gems on the floor cost nothing after their first frame. Only pulled gems update.
+    - `tele` (encoder ids): static `[shape (0 circle, 1 donut, 2 cone, 3 line), a, b, angle×100, delay×100, colour str]`; dyn `[x, z, y]`.
+      - `a, b` (cm, or degrees×100 for a cone's arc): circle `r, 0`; donut `inner, outer`; cone `len, arc`; line `width, len`.
+      - The guest runs the fill timer itself from `delay`.
+    - `objs` (encoder ids): static `[cls, key str, seat, size cm]`; dyn `[x, z, angle, aux]`. The `cls` values are listed in `OBJ`:
+      - 0 zone (key = kind, size = r);
+      - 1 orbit/aura (key = ability id, x/z = owner, angle = orbit angle, aux = count, size = r);
+      - 2 trap;
+      - 3 goon/summon (key = ability id or `goon`, aux = swinging);
+      - 4 decoy;
+      - 5 car;
+      - 6 mark (aux = mob id).
+- `j`: slow JSON, **only when it changed**. Everything is included on a key frame.
+  - `S: {[seat]: {a: [[abilityId, level]], it: [[itemId, tier, level, slot]], rr, bn, dn, ch}}`. `ch` is null, or `{n, k: kind, r: reason, b: banishing, c: [card views]}`.
+    - A card view is `{t, tier, mx (maxes), ban (banishable now)}` plus fields by type:
+      - `newAbility`: `id, n` (ability slot number);
+      - `abilityUp`: `id, stat, tn (tier name), eff, lvl`;
+      - `item`: `id, eff, was, lv`;
+      - `gold`: `amount`.
+    - The host sends the texts that depend on its run state. Icons, names and new-ability descriptions come from the guest's own static data. "Planned build" comes from the guest's own save.
+  - `R: {p (paused), end, fed, nw (next wave), bw ([x, z, at] boss warning), ti ([[state, stand×10]] Crime Titans), cl (clearedAt), ev ([state, x, z, board×10] evac), cc (chest cost), evq (evacuating)}`.
+- **Events.** Each is `[code, ...args]`, batched with the snapshot.
+  - Events whose args are all numbers go in `eb`: base64 of `uv count × [uv code index in EV_CODES, uv nArgs, sv args]`. Text events go in `e` as JSON. `decode()` returns the binary ones first, then the text ones.
+  - Positions in events are in **dm**.
+  - Codes:
+    - `n x y z val colour big`: damage number. Hits and crits travel as these; `big` is the crit tier.
+    - `k mobId`: kill.
+    - `x x z r colour`: explosion.
+    - `r x z r colour life×100`: ring, e.g. level-up.
+    - `m x0 z0 x1 z1 colour width×100 life×100 y`: beam.
+    - `a x z angle×100 r half×100 colour life×100`: melee arc.
+    - `B x y z vx vy vz range size×100 colour seat`: hero bullet. Velocities in dm/s.
+    - `E x y z vx vy vz size×100 colour`: enemy shot.
+    - `L x0 z0 tx tz dur×100 h kind colour small`: a lob.
+    - `s sfx`: sound.
+    - `u level`: team level-up.
+    - `t text`: toast.
+    - `b title sub big`: banner (boss, Crime Titan, Feds, signature, evac).
+  - Colours, sfx names and kinds are string indexes.
+  - Per-snapshot caps on cosmetic bursts: `n` 40, `B` 60, `E` 40, `r/m/a` 20 each. Extras are dropped.
+- **Bullets travel as spawn events, not snapshot entries.** One event per shot (about 20 bytes) is far cheaper than resending every live bullet 15 times a second. The guest flies them straight for `range`. Hits show up as `n` and `k`, so pierce and bounce only need to look right.
+- **Hooks at the source**, each a no-op when `run.net` is null and none touching `Math.random`:
+  - `fx.number`, `explosion`, `ring`, `beam` and `arc`;
+  - `combat.shoot`, `enemyShot` and `lob`;
+  - `run.kill`;
+  - an sfx tap (`setSfxTap` in `audio.js`).
+  - Toasts and banners come from a Proxy that `NetHost` puts around `run.ui` and removes on close.
+
+**Bandwidth.** Measured per guest by the net smoke, over 1 s sim windows. Host upload is this × the number of guests.
+| run | avg | peak | avg snapshot | peak mobs |
+|---|---|---|---|---|
+| Lenny + Babyface, Little Italy Normal, 180 s | 4.7 KB/s | 15.0 KB/s | 313 B | 111 |
+| 4 players, The Docks Normal, 150 s | 5.2 KB/s | 11.9 KB/s | 346 B | 65 |
+| 4 players, Casino Row **Inferno**, 180 s (stress) | 11.5 KB/s | 18.4 KB/s | 759 B | 158 |
+
+On the stress run the binary tables are about 75% of the bytes and the events about 25%. Before the deadband, binary events and dropping periodic key frames, the same Inferno run measured 22.6 KB/s average and 40.8 KB/s peak, with 304 mobs on screen (a different seed path). Mobs dominate. If 300+ thug waves need it, the next levers are:
+- sending the binary natively through Trystero instead of base64 (−25%);
+- updating far-off mobs at half rate.
+
+**Tests**
+- `thugrats.smoke({net: true})` runs only the net runs (`NET_RUNS`): the host Run plus 1 or 3 scripted guests over the loopback, with delay 60 ± 20 ms on the virtual clock.
+  - Guest bots see only their decoded snapshots, using the coop bot's rules: revive, ready titan altar, pickups, a circle, and stepping away from thugs.
+  - Guests send `in` at 30/s and pick from their card views by message.
+  - **All 3 runs pass.**
+- Checks:
+  - every remote seat moved over 50 m (about 750–900 m), dealt damage, levelled 12–13 times and filled 5 ability slots through `pick` messages (13 / 39 / 52 picks);
+  - a `reroll` and two `banish` toggles reached the host;
+  - at least 14 snapshots per second;
+  - events arrived;
+  - for every snapshot, the decoded mob count, pickup count, seat x/z (cm), seat HP, kills and level equal the host's at send time (0 mismatches);
+  - a forced stream break makes the guest ask for **one** key frame and recover;
+  - average and peak stay under 30 KB/s;
+  - no exceptions.
+- `thugrats.smoke({compare: true, coop: true})`: ok, no fails, no diffs.
+  - The solo JSON is **byte-identical** to `docs/coop-baseline.json`, apart from the trailing newline.
+  - Coop is unchanged from session 5: Lenny+Babyface 1315 kills, level 18, simul 17; Tony+Prof 818 kills, Prof down twice and revived once.
+- `thugrats.netTest()` passes, both instant and with `{delay: 60, jitter: 30}`.
+- `npx vite build` passes. `host` (5.7 kB), `guest` (2.4 kB) and `snapshot` (9.5 kB) are their own lazy chunks. Note: the worktree needed `npm install`, because `trystero` wasn't in the main checkout's `node_modules`.
+- **Live, two real tabs over Trystero:**
+  - Lenny hosts (code JTTHP); the guest picks Tony and joins.
+  - The guest's Play tab says "Waiting for host to pick a map". The host's tab still shows its 6 maps, with "▶ Pick a map and difficulty below…". The ▶ Start button and the P2 row are gone.
+  - Clicking Little Italy → Normal starts a run on the host with 2 seats: seat 1 = Tony, with a `NetInput` and a sandboxed profile. `begin` reached the guest (seat 1).
+  - With `thugrats.net.fakeInput()` on the guest, the host received about 30 `in` messages per second and 7 hop presses.
+  - The browser pane was hidden, so the host's frame loop was throttled. Stepping the host's run by hand for 6 s showed Tony walking a 36 m circle that followed the guest's world-space input, while Lenny stood still.
+  - The guest decoded all 141 snapshots in order (avg 131 B, 16 mobs, 68 events) and logged sizes every 5 s.
+  - No console errors.
+
+**Left for session 3:**
+- The guest puppet run: build meshes from `dec.state.*`, interpolate about 100 ms behind, and play the events (fly `B`/`E`/`L`, numbers, fx, sfx, toasts, banners).
+- HUD and camera on the guest's own seat. The pick screen from `S[seat].ch`, which sends `pick/reroll/banish` with `n`.
+- The end-of-run summary to each guest, and the guest saving to its own hero. `seatSave` on the host already sandboxes into the guest's profile; that profile now needs sending back.
+- The host's HUD still draws remote seats' pick panels. Clicking one picks for that guest, which is harmless but could be disabled.
+- The guest's `begin` / `started` don't yet switch it out of the hideout.
+
+**Left for session 4:** prediction, disconnects, and rate/LOD tuning if huge waves need it.

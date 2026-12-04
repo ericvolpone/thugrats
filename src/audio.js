@@ -86,7 +86,12 @@ const SFX = {
 };
 
 /** Play a named sound. minGap (seconds) throttles rapid repeats. */
+/** Online co-op host: hears every sound the run asks for (forwarded to guests as events). */
+let sfxTap = null;
+export function setSfxTap(fn) { sfxTap = fn; }
+
 export function sfx(name, minGap = 0.03) {
+  sfxTap?.(name);
   if (!ready()) return;
   const now = ctx.currentTime;
   if (now - (lastPlay[name] ?? -1) < minGap) return;

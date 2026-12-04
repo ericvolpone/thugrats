@@ -286,9 +286,9 @@ export class HomeScreen {
     const host = L.role === 'host';
     const status = {
       open: L.players.length > 1 ? 'Ready when you are.' : 'Waiting for friends: send them the code.',
-      searching: 'Looking for the host…', connecting: 'Connecting…', joined: 'In the lobby. Waiting for the host to start.',
+      searching: 'Looking for the host…', connecting: 'Connecting…', joined: 'In the lobby. Waiting for host to pick a map.',
       rejected: L.error === 'full' ? 'That lobby is full (4 players).' : `${heroById(this.heroId)?.name ?? this.heroId} is taken: pick another hero.`,
-      hostLeft: 'The host left.', notFound: L.error, started: 'The host started! (Online runs arrive in the next update.)', closed: 'Left the lobby.',
+      hostLeft: 'The host left.', notFound: L.error, started: 'The host started the run! (The guest view arrives in the next update: snapshots are logged to the console.)', closed: 'Left the lobby.',
     }[L.status] ?? L.status;
     const head = el('div', 'net-head', `<span class="net-label">${host ? 'Hosting' : 'Joined'} · room code</span><span class="net-codeview">${L.code}</span>`);
     box.appendChild(head);
@@ -316,20 +316,15 @@ export class HomeScreen {
       box.appendChild(row);
     }
     const row = el('div', 'net-row');
-    if (host) {
-      const start = el('button', 'btn small', '▶ Start');
-      start.disabled = L.players.length < 2;
-      start.title = 'Starts the online run (for now: logs the lobby to the console)';
-      start.onclick = () => { sfx('select'); const st = L.start(); this.onNetStart?.(st); }; // session 2 hooks onNetStart
-      row.appendChild(start);
-    }
     const leave = el('button', 'btn ghost small', ['hostLeft', 'notFound', 'closed'].includes(L.status) ? '✖ Close' : '✖ Leave');
     leave.onclick = () => { sfx('click'); this.netLeave(); };
     row.appendChild(leave);
     if (host) row.appendChild(el('button', 'btn ghost small', '📋 Copy code')).onclick = () => { sfx('click'); navigator.clipboard?.writeText(L.code).catch(() => {}); };
     box.appendChild(row);
     err(this.netError);
-    return false; // in a lobby: no map list (online runs start from the lobby)
+    // host: the map list stays, and a difficulty button starts the online run (with the host's unlocks)
+    if (host) box.appendChild(el('div', 'note', L.players.length > 1 ? '▶ Pick a map and difficulty below to start the online run.' : 'Map list below: it starts the online run once a friend has joined.'));
+    return host;
   }
   /** What the lobby panel shows, minus pings (those are patched in place so buttons don't get rebuilt every ping). */
   lobbySig(L) { return JSON.stringify([L.status, L.error, L.code, L.taken, L.players.map((p) => [p.id, p.heroId])]); }
@@ -356,17 +351,20 @@ export class HomeScreen {
         if (this.lobbySig(L) === this.netSig) this.netPings(); else this.repaintPlay();
       });
       if (typeof window !== 'undefined') console.log(`[net] ${L.role} · code ${L.code} · id ${L.selfId}`);
+      // guest: listen for the host's begin / snapshots from the start (session 3 turns them into a puppet run)
+      if (L.role === 'guest') import('../net/guest.js').then(({ NetGuest }) => { if (this.lobby === L) this.netGuest = new NetGuest(L.t); });
     } catch (e) {
       console.warn('[net]', e);
       this.netError = `Couldn't connect: ${e.message ?? e}`;
     } finally { this.netBusy = false; this.render(); }
   }
-  netLeave() { const L = this.lobby; this.lobby = null; this.netError = null; L?.leave(); this.render(); }
+  netLeave() { const L = this.lobby; this.lobby = null; this.netError = null; this.netGuest?.close(); this.netGuest = null; L?.leave(); this.render(); }
   repaintPlay() { if (this.tab === 'play' && !this.root.classList.contains('hidden')) this.render(); }
 
   renderPlay(body, h) {
     if (!this.renderNet(body, h)) return;
-    this.renderP2(body, h);
+    const netHost = this.lobby?.role === 'host';
+    if (!netHost) this.renderP2(body, h);
     const prof = Save.hero(h.id);
     if (prof.asc > 0) {
       const cur = prof.startAbility && h.abilities.some((a) => a.id === prof.startAbility) ? prof.startAbility : h.start;
@@ -407,7 +405,17 @@ export class HomeScreen {
         b.disabled = !ok;
         const drop = TITAN_DROPS.map((t) => `${Math.round(Math.min(1, t.chance * (d.gear ?? 1)) * 100)}%`).join(' / ');
         b.title = ok ? [`Thugs ×${d.hp} HP, ×${d.dmg} damage · hero XP ×${d.heroXp}`, `Gear drop chance (🗿1 / 🗿2 / 🗿3): ${drop}`, ...(d.rules ?? [])].join('\n') : 'Clear the previous difficulty first';
-        b.onclick = () => { sfx('select'); this.onPlay(h.id, m.id, i, this.p2); };
+        b.onclick = () => {
+          const L = this.lobby;
+          if (netHost && L) {
+            // online: the lobby's players join this map (needs a guest)
+            if (L.players.length < 2) { sfx('warn'); this.netError = 'Wait for a friend to join (send them the code).'; this.render(); return; }
+            sfx('select');
+            this.onNetStart?.(L.start(), m.id, i);
+            return;
+          }
+          sfx('select'); this.onPlay(h.id, m.id, i, this.p2);
+        };
         diffs.appendChild(b);
       });
       card.querySelector('.mc-row').appendChild(diffs);

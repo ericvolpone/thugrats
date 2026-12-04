@@ -83,7 +83,7 @@ export async function trystero(roomId, { appId = APP_ID } = {}) {
  * no jitter, messages are delivered on the next microtask, in send order.
  * hub.flush() resolves once everything in flight has been delivered.
  */
-export function loopbackHub({ delay = 0, jitter = 0, loss = 0, seed = 1 } = {}) {
+export function loopbackHub({ delay = 0, jitter = 0, loss = 0, seed = 1, manual = false } = {}) {
   let a = seed | 0;
   const rnd = () => { // mulberry32
     a = (a + 0x6D2B79F5) | 0;
@@ -95,10 +95,17 @@ export function loopbackHub({ delay = 0, jitter = 0, loss = 0, seed = 1 } = {}) 
   let inFlight = 0, n = 0;
   const waiters = [];
   const settle = () => { if (inFlight === 0) waiters.splice(0).forEach((f) => f()); };
-  const later = (fn) => {
+  // manual: a virtual clock (hub.tick(ms) delivers what's due), so sim-speed tests stay deterministic
+  let now = 0, seq = 0;
+  const queue = []; // manual: {at, n, run}
+  const lastAt = new Map(); // 'from>to' -> delivery time: one pair's messages stay in order (an ordered RTCDataChannel)
+  const later = (fn, pair) => {
     inFlight++;
     const run = () => { inFlight--; try { fn(); } finally { settle(); } };
-    const ms = delay + (jitter ? (rnd() * 2 - 1) * jitter : 0);
+    let ms = delay + (jitter ? (rnd() * 2 - 1) * jitter : 0);
+    const base = manual ? now : performance.now();
+    if (pair) { ms = Math.max(ms, (lastAt.get(pair) ?? 0) - base); lastAt.set(pair, base + ms); }
+    if (manual) { queue.push({ at: now + Math.max(0, ms), n: seq++, run }); return; }
     if (ms <= 0) queueMicrotask(run); else setTimeout(run, ms);
   };
   const hub = {
@@ -116,7 +123,7 @@ export function loopbackHub({ delay = 0, jitter = 0, loss = 0, seed = 1 } = {}) 
         for (const dst of targets) {
           hub.stats.sent++; hub.stats.bytes += json.length + type.length;
           if (loss && rnd() < loss) { hub.stats.lost++; continue; }
-          later(() => { if (eps.get(dst)?.t.peers.has(id)) eps.get(dst).deliver(type, JSON.parse(json), id); });
+          later(() => { if (eps.get(dst)?.t.peers.has(id)) eps.get(dst).deliver(type, JSON.parse(json), id); }, `${id}>${dst}`);
         }
       };
       t.close = () => {
@@ -130,6 +137,17 @@ export function loopbackHub({ delay = 0, jitter = 0, loss = 0, seed = 1 } = {}) 
     /** Drop an endpoint without it saying goodbye (a closed tab): peers just see it leave. */
     kill(id) { eps.get(id)?.t.close(); },
     flush() { return new Promise((r) => { waiters.push(r); settle(); }); },
+    /** manual: advance the virtual clock by ms and deliver everything due, in time order. */
+    tick(ms) {
+      now += ms;
+      for (;;) {
+        let k = -1;
+        for (let i = 0; i < queue.length; i++) if (queue[i].at <= now && (k < 0 || queue[i].at < queue[k].at || (queue[i].at === queue[k].at && queue[i].n < queue[k].n))) k = i;
+        if (k < 0) break;
+        queue.splice(k, 1)[0].run();
+      }
+    },
+    get now() { return now; },
   };
   return hub;
 }

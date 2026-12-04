@@ -158,6 +158,7 @@ export class Combat {
       dmg: o.dmg, pierce: o.pierce ?? 0, bounce: o.bounce ?? 0, size: o.size ?? 1, color: o.color ?? '#ffe38a',
       ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed, onHit: o.onHit, seat: this.run.seat,
     });
+    this.run.net?.shot(this.bullets[this.bullets.length - 1]);
     this.run.fx.muzzle(o.x, y, o.z);
   }
 
@@ -191,12 +192,14 @@ export class Combat {
   enemyShot(o) {
     if (this.eshots.length >= MAX_E) return;
     this.eshots.push({ x: o.x, z: o.z, y: o.y ?? 1, vy: o.vy ?? 0, vx: Math.sin(o.angle) * o.speed, vz: Math.cos(o.angle) * o.speed, life: 4, dmg: o.dmg, color: o.color ?? '#fff', size: o.size ?? 0.25, src: o.src });
+    this.run.net?.eshot(this.eshots[this.eshots.length - 1]);
   }
 
   lob(o) {
     const p = this.run.player;
     if (this.lobs.length >= MAX_L) return o.onLand(o.tx, o.tz);
     this.lobs.push({ x0: o.x ?? p.x, z0: o.z ?? p.z, tx: o.tx, tz: o.tz, t: 0, dur: o.dur ?? 0.7, kind: o.kind, onLand: o.onLand, small: o.small, h: o.h ?? (o.small ? 1.5 : 3.2), color: o.color, seat: this.run.seat });
+    this.run.net?.lob(this.lobs[this.lobs.length - 1]);
   }
 
   zone(o) {

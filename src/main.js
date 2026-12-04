@@ -46,11 +46,22 @@ let last = null; // {heroId, mapId, diff}
 
 const hud = new Hud({
   onHome: () => transition(goHome),
-  onRetry: () => transition(() => startRun(last.heroId, last.mapId, last.diff, last.p2)),
+  onRetry: () => transition(() => (last.net ? goHome() : startRun(last.heroId, last.mapId, last.diff, last.p2))),
 });
 
 const home = new HomeScreen({
   onPlay: (heroId, mapId, diff, p2) => transition(() => startRun(heroId, mapId, diff, p2)),
+});
+
+// online co-op host (docs/coop-phase2.md): a difficulty button in the lobby starts a run with a seat per guest
+home.onNetStart = (state, mapId, diff) => transition(async () => {
+  const L = home.lobby;
+  const me = state.players.find((p) => p.host);
+  startRun(me.heroId, mapId, diff);
+  last.net = true;
+  const { NetHost } = await import('./net/host.js');
+  NetHost.start(run, L.t, state.players, { mapId, diff });
+  renderer.compile(run.scene, run.camera); // the guests' heroes too
 });
 
 function startRun(heroId, mapId, diff, p2 = null) {
@@ -68,6 +79,7 @@ function startRun(heroId, mapId, diff, p2 = null) {
 }
 
 function goHome() {
+  run?.net?.close();
   run?.dispose();
   run = null;
   hud.detach();
@@ -111,6 +123,7 @@ renderer.setAnimationLoop(() => {
   padNav.update(dt, active === 'run');
   if (active === 'run' && run) {
     run.update(busy ? 0 : dt);
+    run.net?.tick(busy ? 0 : dt); // online host: snapshots + events to the guests
     hud.update(dt);
     renderer.render(run.scene, run.camera);
   } else {
@@ -148,6 +161,10 @@ window.thugrats = {
     start: () => home.lobby?.start(),
     leave: () => home.netLeave(),
     hero: (id) => home.setHero(id),
+    host_: () => run?.net ?? null,                       // the NetHost of an online run (host)
+    guest: () => home.netGuest ?? null,                   // the NetGuest (guest)
+    bw: () => run?.net?.bandwidth() ?? null,              // host: bytes per second per guest
+    fakeInput: (on = true) => (home.netGuest ? (home.netGuest.fakeInput(on), on) : 'not a guest'), // guest: walk in a circle
   },
   netTest: (opts) => import('./net/netTest.js').then((m) => m.netTest(opts)), // lobby over the in-memory loopback
 };

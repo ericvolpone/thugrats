@@ -102,6 +102,7 @@ export class Run {
     this.log = new RunLog(this); // playtest recorder (runlog.js)
     this.gearDrops = []; // pieces dropped by Crime Titans this run
     this.procDepth = 0;
+    this.net = null; // online co-op host: NetHost (src/net/host.js), which forwards one-shot events to guests
 
     this.loadout = buildLoadout(hero);
     this.flags = { ...this.loadout.flags };
@@ -504,6 +505,7 @@ export class Run {
   kill(m, ability) {
     if (m.dead) return;
     m.dead = true;
+    this.net?.event('k', m.id);
     m.deathT = 0;
     this.kills++;
     sfx('kill', 0.04);

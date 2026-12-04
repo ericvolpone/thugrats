@@ -1,0 +1,90 @@
+/**
+ * Online co-op, guest side (session 2: no renderer yet). Hears `begin`, decodes every
+ * `snap` into a SnapshotDecoder, logs sizes, and sends input / picks to the host.
+ * Session 3 builds the puppet run on top of `dec` and the events.
+ */
+import { SnapshotDecoder } from './snapshot.js';
+import { BTN } from './host.js';
+
+export class NetGuest {
+  constructor(t, { hostId = null, log = true } = {}) {
+    this.t = t;
+    this.hostId = hostId;
+    this.log = log;
+    this.dec = new SnapshotDecoder();
+    this.begin = null;
+    this.seat = null; // my seat index
+    this.q = 0;
+    this.cnt = new Array(5).fill(0);
+    this.held = 0;
+    this.stats = { snaps: 0, bytes: 0, events: 0, maxSnap: 0, firstT: null, lastT: null };
+    this.lastLog = 0;
+    this.onSnap = null; // (msg, events) => void
+    this.offs = [
+      t.on('begin', (d, from) => {
+        this.hostId ??= from;
+        if (from !== this.hostId) return;
+        this.begin = d;
+        this.seat = d.seats.find((s) => s.peer === t.id)?.i ?? null;
+        if (log) console.log(`[net] guest: online run begins: ${d.map}, difficulty ${d.diff}, my seat ${this.seat}`, d);
+      }),
+      t.on('snap', (d, from) => {
+        if (from !== this.hostId) return;
+        const ev = this.dec.decode(d);
+        if (ev === null) { if (!this.resyncAsked) { this.resyncAsked = true; this.t.send('resync', {}, this.hostId); } return; }
+        this.resyncAsked = false;
+        const size = JSON.stringify(d).length + 4;
+        const s = this.stats, now = typeof performance !== 'undefined' ? performance.now() : 0;
+        s.snaps++; s.bytes += size; s.events += ev.length; s.maxSnap = Math.max(s.maxSnap, size);
+        s.firstT ??= now; s.lastT = now;
+        this.onSnap?.(d, ev);
+        if (log && now - this.lastLog > 5000) {
+          this.lastLog = now;
+          const secs = Math.max(0.001, (s.lastT - s.firstT) / 1000);
+          const me = this.me();
+          console.log(`[net] guest: snap #${d.q} ${size} B (avg ${Math.round(s.bytes / s.snaps)} B, ${(s.bytes / secs / 1024).toFixed(1)} KB/s), ${this.dec.state.mobs.size} mobs, ${ev.length} events; me: ${me ? `${me.hero} (${me.x.toFixed(1)}, ${me.z.toFixed(1)}) hp ${me.hp}/${me.maxHp}` : '-'}`);
+        }
+      }),
+    ];
+  }
+
+  /** My seat as the last snapshot has it. */
+  me() { return this.seat == null ? null : this.dec.seats().find((s) => s.i === this.seat) ?? null; }
+  /** My open card choice (seatSlow.ch), or null. */
+  choice() { return this.dec.seat[this.seat]?.ch ?? null; }
+
+  /** Send the controls: (wx, wz) world-space move direction, held buttons {a, x, y, l, r}. */
+  input(wx, wz, held = {}) {
+    let h = 0;
+    for (const [k, i] of Object.entries(BTN)) {
+      const on = !!held[k];
+      if (on && !(this.held & (1 << i))) this.cnt[i]++; // a new press
+      if (on) h |= 1 << i;
+    }
+    this.held = h;
+    this.t.send('in', [this.q++, Math.round(wx * 100), Math.round(wz * 100), h, ...this.cnt], this.hostId);
+  }
+  /** One tap of a button (counted even if it falls between two input messages). */
+  press(k) { this.cnt[BTN[k]]++; }
+
+  pick(i) { const c = this.choice(); if (c) this.t.send('pick', { n: c.n, i }, this.hostId); }
+  reroll() { const c = this.choice(); if (c) this.t.send('reroll', { n: c.n }, this.hostId); }
+  banish() { const c = this.choice(); if (c) this.t.send('banish', { n: c.n }, this.hostId); }
+
+  /** Dev: walk in a slow circle at 30/s (hop every 3 s) so the host sees this guest's hero move. Returns stop(). */
+  fakeInput(on = true) {
+    clearInterval(this.fake);
+    this.fake = null;
+    if (!on) { this.input(0, 0); return null; }
+    let k = 0;
+    this.fake = setInterval(() => {
+      k++;
+      const a = k / 30 * 0.8;
+      if (k % 90 === 0) this.press('a');
+      this.input(Math.sin(a), Math.cos(a));
+    }, 1000 / 30);
+    return () => this.fakeInput(false);
+  }
+
+  close() { this.fakeInput(false); this.offs.splice(0).forEach((f) => f()); }
+}

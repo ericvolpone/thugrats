@@ -58,6 +58,7 @@ export class FX {
   }
 
   ring(x, z, r, color, life = 0.4) {
+    this.run.net?.fx('r', x, z, r, color, life);
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.set(x, 0.12, z);
@@ -66,6 +67,7 @@ export class FX {
   }
 
   explosion(x, z, r, color = '#ffb347') {
+    this.run.net?.fx('x', x, z, r, color);
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
     const mesh = new THREE.Mesh(this.flashGeo, mat);
     mesh.position.set(x, 0.3, z);
@@ -100,6 +102,7 @@ export class FX {
 
   /** Flat beam / laser / slash streak from (x0, z0) to (x1, z1). */
   beam(x0, z0, x1, z1, color = '#9ad8ff', width = 0.25, life = 0.2, y = 0.7) {
+    this.run.net?.fx('m', x0, z0, x1, z1, color, width, life, y);
     const len = Math.hypot(x1 - x0, z1 - z0) || 0.01;
     const geo = new THREE.BoxGeometry(width, width * 0.5, len);
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -111,6 +114,7 @@ export class FX {
 
   /** Swipe arc on the ground (melee cones). */
   arc(x, z, angle, r, half, color = '#ffffff', life = 0.18) {
+    this.run.net?.fx('a', x, z, angle, r, half, color, life);
     const geo = new THREE.RingGeometry(r * 0.35, r, 16, 1, -half, half * 2).rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
     mesh.position.set(x, 0.15, z);
@@ -121,6 +125,7 @@ export class FX {
 
   number(x, y, z, val, color = '#fff', big = false) {
     if (this.nums.length > 60) return;
+    this.run.net?.fx('n', x, y, z, val, color, +big || 0);
     let el = this.numPool.pop();
     if (!el) {
       el = document.createElement('div');

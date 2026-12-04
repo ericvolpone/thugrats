@@ -24,6 +24,7 @@ import { MOBS, BOSSES } from '../data/mobs.js';
 import { zoneTexture, ZONE_LOOK } from '../game/zoneTex.js';
 import { seeThroughMaterial } from '../game/seeThrough.js';
 import { Sprite } from 'three';
+import { SEAT_F, MOB_F } from '../net/snapshot.js';
 
 const baselineFile = import.meta.glob('../../docs/coop-baseline.json', { eager: true, import: 'default' });
 const BASELINE = Object.values(baselineFile)[0] ?? null;
@@ -65,6 +66,19 @@ export const COOP_RUNS = [
   { hero: 'lenny', hero2: 'babyface', map: 'little_italy', diff: 'normal', secs: 240, god: true, seed: 201 },
   { hero: 'tony', hero2: 'prof', map: 'the_docks', diff: 'normal', secs: 180, god: false, seed: 202 },
 ];
+
+/**
+ * Online (phase 2, session 2): the host Run plus scripted fake guests over the loopback
+ * (60 ± 20 ms, virtual clock). Each guest bot reads only its decoded snapshots and sends
+ * input / picks as messages. Run with thugrats.smoke({net: true}) (only these runs).
+ */
+export const NET_RUNS = [
+  { hero: 'lenny', guests: ['babyface'], map: 'little_italy', diff: 'normal', secs: 180, god: true, seed: 301 },
+  { hero: 'tony', guests: ['prof', 'boom', 'ghost'], map: 'the_docks', diff: 'normal', secs: 150, god: true, seed: 302 },
+  // the bandwidth stress case: 4 players on Inferno (×10 thug HP, so the streets fill up)
+  { hero: 'lenny', guests: ['tony', 'boom', 'prof'], map: 'casino_row', diff: 'inferno', secs: 180, god: true, seed: 303, stress: true },
+];
+const NET_BUDGET = 30; // KB/s per guest
 
 /** Add a seat to a live run with a fresh in-memory profile (no talents, gear or Rep upgrades). */
 export function addSeatTo(run, heroId, { mirror = false, input = null } = {}) {
@@ -315,6 +329,211 @@ async function smokeRun(spec, opts = {}) {
   return out;
 }
 
+/** A fake guest's bot: the coop bot's rules, but it sees only its decoded snapshots. */
+function guestBot(g, map) {
+  const st = { sx: 0, sz: 0, sampleT: 0, detourUntil: -1, side: 1 };
+  return () => {
+    const me = g.me(), R = g.dec.runState();
+    if (!me) return { x: 0, z: 0, jump: false };
+    const time = R.time;
+    let tx = null, tz = null;
+    const down = g.dec.seats().find((s) => s.i !== me.i && (s.flags & SEAT_F.downed));
+    const ti = (R.ti ?? []).findIndex((t) => t[0] === 'ready');
+    if (down) { tx = down.x; tz = down.z; }
+    else if (ti >= 0) [tx, tz] = map.titans[ti].pos;
+    else {
+      let best = 30 * 30;
+      for (const p of g.dec.pickups()) {
+        const d = (p.x - me.x) ** 2 + (p.z - me.z) ** 2;
+        if (d < best) { best = d; tx = p.x; tz = p.z; }
+      }
+      if (tx == null) { const a = time * 0.12 + me.i; tx = Math.sin(a) * 25; tz = Math.cos(a) * 25; }
+    }
+    let dx = tx - me.x, dz = tz - me.z, len = Math.hypot(dx, dz);
+    if (len > 0.3) { dx /= len; dz /= len; } else { dx = 0; dz = 0; }
+    if (time >= st.sampleT + 1) {
+      if (len > 2 && Math.hypot(me.x - st.sx, me.z - st.sz) < 1 && time >= st.detourUntil) { st.detourUntil = time + 1.5; st.side = -st.side; }
+      st.sx = me.x; st.sz = me.z; st.sampleT = time;
+    }
+    const jump = time < st.detourUntil;
+    if (jump) [dx, dz] = [-dz * st.side + dx * 0.3, dx * st.side + dz * 0.3];
+    if (!down) {
+      for (const m of g.dec.mobs()) {
+        if (m.flags & MOB_F.dead) continue;
+        const ax = me.x - m.x, az = me.z - m.z, d2 = ax * ax + az * az;
+        if (d2 > 36 || d2 < 1e-4) continue;
+        const d = Math.sqrt(d2), w = (6 - d) / 6 / d;
+        dx += ax * w * 1.5; dz += az * w * 1.5;
+      }
+    }
+    len = Math.hypot(dx, dz);
+    return len < 0.05 ? { x: 0, z: 0, jump } : { x: dx / len, z: dz / len, jump };
+  };
+}
+
+/** The card a guest bot takes, from the card views in its snapshot (first in the planned build, else the first). */
+function pickView(cards, plan) {
+  const i = cards.findIndex((c) => (c?.t === 'newAbility' || c?.t === 'abilityUp') && plan.includes(c.id));
+  return i >= 0 ? i : cards.length ? 0 : -1;
+}
+
+async function netSmokeRun(spec) {
+  const { loopbackHub } = await import('../net/transport.js');
+  const { NetHost } = await import('../net/host.js');
+  const { NetGuest } = await import('../net/guest.js');
+  const hero = heroById(spec.hero), map = mapById(spec.map);
+  const seeded = mulberry32(spec.seed);
+  const realRandom = Math.random;
+  const out = {
+    name: `${[spec.hero, ...spec.guests].join('+')}@${spec.map}/${spec.diff} net`, seed: spec.seed, secs: 0, level: 1, kills: 0, errors: [],
+    mismatch: [], seats: [], peakMobs: 0, parts: { b: 0, eb: 0, e: 0, j: 0, s: 0 },
+  };
+  const hub = loopbackHub({ delay: 60, jitter: 20, manual: true, seed: spec.seed });
+  const th = hub.endpoint('host');
+  const gts = spec.guests.map((_, i) => hub.endpoint(`g${i + 1}`));
+  hub.tick(500); // everyone meets
+  let r = null, net = null, steps = 0;
+  const guests = [], moved = [], lastPos = [], hits = [0, 0, 0, 0], sent = new Map();
+  const acts = { reroll: 0, banish: 0, picksSent: 0 };
+  const restoreSave = Save.sandbox(freshProfile());
+  silenceSfx(true);
+  try {
+    Math.random = seeded;
+    try {
+      r = new Run({ hero, map, diff: D[spec.diff], input: botInput(() => r), ui: stubUi() });
+      if (spec.god) r.hurtPlayer = (a, src, seat) => { hits[(seat ?? r.seat).index]++; };
+      r.end = (outcome = 'quit') => { if (!r.ended) { r.ended = true; out.ended = outcome; } };
+      const players = [{ id: 'host', heroId: spec.hero, host: true }, ...spec.guests.map((h, i) => ({ id: `g${i + 1}`, heroId: h, profile: freshProfile(), name: h }))];
+      net = NetHost.start(r, th, players, { mapId: spec.map, diff: D[spec.diff], seed: spec.seed, log: false });
+    } finally { Math.random = realRandom; }
+    gts.forEach((t, gi) => {
+      const g = new NetGuest(t, { hostId: 'host', log: false });
+      g.bot = guestBot(g, map);
+      g.plan = BUILDS[spec.guests[gi]];
+      g.lastAct = -99;
+      g.onSnap = (msg) => {
+        // the decoded state must match what the host had when it sent this snapshot
+        if (gi === 0) for (const k of Object.keys(out.parts)) if (msg[k]) out.parts[k] += JSON.stringify(msg[k]).length;
+        const h = sent.get(msg.q);
+        if (!h) return;
+        if (g.dec.state.mobs.size !== h.mobs) out.mismatch.push(`q${msg.q} g${gi + 1}: ${g.dec.state.mobs.size} mobs, host ${h.mobs}`);
+        if (g.dec.state.pickups.size !== h.pickups) out.mismatch.push(`q${msg.q} g${gi + 1}: ${g.dec.state.pickups.size} pickups, host ${h.pickups}`);
+        for (const s of g.dec.seats()) {
+          const [x, z, hp] = h.seats[s.i];
+          if (Math.abs(s.x - x) > 0.006 || Math.abs(s.z - z) > 0.006 || s.hp !== hp) out.mismatch.push(`q${msg.q} g${gi + 1}: seat ${s.i} at ${s.x},${s.z} hp ${s.hp}, host ${x},${z} hp ${hp}`);
+        }
+        const R = g.dec.runState();
+        if (R.kills !== h.kills || R.level !== h.level) out.mismatch.push(`q${msg.q} g${gi + 1}: kills/level ${R.kills}/${R.level}, host ${h.kills}/${h.level}`);
+        if (out.mismatch.length > 20) out.mismatch.length = 20;
+      };
+      guests.push(g);
+    });
+    const total = Math.round(spec.secs / DT);
+    while (steps < total && !r.ended && out.errors.length === 0) {
+      Math.random = seeded;
+      try {
+        for (let i = 0; i < CHUNK && steps < total && !r.ended; i++) {
+          for (const st of r.seats) {
+            if (!st.choice) continue;
+            st.choice.lockUntil = 0;
+            if (st.index > 0) continue; // guests pick by message
+            st.choice.banishing = false;
+            r.asSeat(st, () => r.choose(pickCard(r, BUILDS[r.hero.id]), st));
+          }
+          for (const st of r.seats) st.input?.poll?.();
+          r.update(DT);
+          out.peakMobs = Math.max(out.peakMobs, r.mobs.list.length);
+          const q = net.enc.q;
+          net.tick(DT);
+          if (net.enc.q !== q) {
+            sent.set(q, {
+              mobs: r.mobs.list.length, pickups: r.pickups.gems.length + r.pickups.coins.length + r.pickups.specials.length + r.pickups.chests.length,
+              seats: r.seats.map((s) => [Math.round(s.player.x * 100) / 100, Math.round(s.player.z * 100) / 100, Math.ceil(s.player.hp)]), kills: r.kills, level: r.level,
+            });
+            sent.delete(q - 60);
+          }
+          r.seats.forEach((s, k) => {
+            const p = s.player;
+            if (lastPos[k]) moved[k] = (moved[k] ?? 0) + Math.hypot(p.x - lastPos[k][0], p.z - lastPos[k][1]);
+            lastPos[k] = [p.x, p.z];
+          });
+          if (steps === 900) guests[0].dec.q -= 3; // pretend guest 1 lost snapshots: it must ask for a key frame and recover
+          // guests: input at 30/s, picks from their own card views (a reroll on the first card set, a banish toggle on the second)
+          for (const g of guests) {
+            const b = g.bot();
+            g.input(b.x, b.z, { a: b.jump });
+            const c = g.choice();
+            if (!c || steps - g.lastAct < 12) continue; // one action per ~0.4 s (a round trip plus a snapshot)
+            g.lastAct = steps;
+            if (acts.reroll === 0) { acts.reroll++; g.reroll(); continue; }
+            if (acts.banish === 0) { acts.banish++; g.banish(); continue; }
+            if (c.b) { acts.banish++; g.banish(); continue; } // banish mode is on: turn it back off
+            g.pick(pickView(c.c, g.plan));
+            acts.picksSent++;
+          }
+          hub.tick(DT * 1000);
+          steps++;
+        }
+      } catch (e) {
+        out.errors.push(`${e.message} @${steps}`);
+        console.error('[smoke]', out.name, e);
+      } finally { Math.random = realRandom; }
+      await nextFrame();
+    }
+  } catch (e) {
+    out.errors.push(`setup: ${e.message}`);
+    console.error('[smoke]', out.name, e);
+  } finally {
+    Math.random = realRandom;
+    silenceSfx(false);
+    restoreSave();
+  }
+  if (r && net) {
+    hub.tick(1000);
+    r.useSeat(r.seats[0]);
+    out.secs = Math.round(r.time * 10) / 10;
+    out.level = r.level;
+    out.kills = r.kills;
+    out.bw = net.bandwidth();
+    out.net = { ...net.stats, secs: undefined };
+    out.acts = acts;
+    out.guests = guests.map((g) => ({ snaps: g.stats.snaps, events: g.stats.events, kb: Math.round(g.stats.bytes / 1024), seat: g.seat, mobs: g.dec.state.mobs.size }));
+    out.hostMobs = r.mobs.list.length;
+    out.seats = r.seats.map((s) => ({
+      hero: s.hero.id, remote: s.index > 0, moved: Math.round(moved[s.index] ?? 0), levels: s.levelBonus.luck, hits: hits[s.index],
+      inputs: s.input?.n ?? '-', abilities: s.abilities.map((a) => a.def.id).join(' '),
+      dmg: Math.round(Object.values(s.dmgBy).reduce((t, v) => t + v, 0)),
+    }));
+    try { net.close(); guests.forEach((g) => g.close()); r.dispose(); } catch (e) { out.errors.push(`dispose: ${e.message}`); }
+  }
+  out.fails = netChecks(spec, out);
+  return out;
+}
+
+function netChecks(spec, o) {
+  const f = [];
+  if (o.errors.length) f.push(`exceptions: ${o.errors.join('; ')}`);
+  if (!(o.kills > 0)) f.push('no kills');
+  if (o.secs < spec.secs * 0.97) f.push(`stopped early at ${o.secs}s`);
+  for (const s of o.seats.filter((x) => x.remote)) {
+    if (!(s.moved > 50)) f.push(`remote ${s.hero}: moved only ${s.moved} m`);
+    if (!(s.dmg > 0)) f.push(`remote ${s.hero}: dealt no damage`);
+    if (!(s.levels >= 2)) f.push(`remote ${s.hero}: levelled ${s.levels} times`);
+    if (!(s.abilities.split(' ').length >= 2)) f.push(`remote ${s.hero}: no new abilities picked`);
+  }
+  if (!(o.net?.picks >= spec.guests.length)) f.push(`only ${o.net?.picks} picks by message`);
+  if (!(o.net?.rerolls >= 1) || !(o.net?.banishes >= 2)) f.push(`reroll/banish messages: ${o.net?.rerolls}/${o.net?.banishes}`);
+  for (const g of o.guests ?? []) {
+    if (!(g.snaps >= o.secs * 14)) f.push(`guest ${g.seat}: ${g.snaps} snapshots in ${o.secs}s`);
+    if (!(g.events > 0)) f.push(`guest ${g.seat}: no events`);
+    if (g.mobs !== o.hostMobs) f.push(`guest ${g.seat}: ${g.mobs} mobs at the end, host ${o.hostMobs}`);
+  }
+  if (o.net?.resyncs !== 1) f.push(`resync: ${o.net?.resyncs} key frames asked for (expected 1)`);
+  if (o.mismatch.length) f.push(`decoded state differs: ${o.mismatch.slice(0, 3).join('; ')}`);
+  if (!(o.bw?.kbs < NET_BUDGET) || !(o.bw?.peakKbs < NET_BUDGET)) f.push(`bandwidth ${o.bw?.kbs} KB/s (peak ${o.bw?.peakKbs})`);
+  return f;
+}
+
 function checks(spec, o) {
   const f = [];
   if (o.errors.length) f.push(`exceptions: ${o.errors.join('; ')}`);
@@ -381,6 +600,22 @@ export async function smoke(opts = {}) {
   // coop: true adds the 2-seat runs, coop: 'only' runs just those
   const set = opts.coop === 'only' ? [] : SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
   const results = [], coop = [];
+  if (opts.net) {
+    // online: just the net runs (host + fake guests over the loopback)
+    const net = [];
+    for (const spec of NET_RUNS) {
+      const o = await netSmokeRun(spec);
+      net.push(o);
+      console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'} · ${o.bw?.kbs} KB/s per guest (peak ${o.bw?.peakKbs}), avg snapshot ${o.bw?.avgSnap} B (max ${o.bw?.maxSnap}), ${o.net?.events} events, peak ${o.peakMobs} mobs; KB by part ${JSON.stringify(Object.fromEntries(Object.entries(o.parts).map(([k, v]) => [k, Math.round(v / 1024)])))}`);
+    }
+    console.table(net.flatMap((o) => o.seats.map((st) => ({ run: o.name, secs: o.secs, kbs: o.bw?.kbs, peak: o.bw?.peakKbs, ...st, ok: o.fails.length ? '✗' : '✓' }))));
+    const fails = net.flatMap((o) => o.fails.map((f) => `${o.name}: ${f}`));
+    if (fails.length) console.error(`[smoke] ${fails.length} net check(s) FAILED\n${fails.join('\n')}`);
+    else console.log('[smoke] all net checks passed');
+    const report = { ok: !fails.length, fails, net, secs: Math.round((performance.now() - started) / 100) / 10 };
+    window.__smoke = report;
+    return report;
+  }
   for (const spec of [...set, ...(opts.coop ? COOP_RUNS : [])]) {
     const o = await smokeRun(spec, opts);
     (spec.hero2 ? coop : results).push(o);
