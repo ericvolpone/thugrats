@@ -252,7 +252,7 @@ export class MobManager {
     const run = this.run;
     const p0 = run.player; // seat 0: the flow field leads to this hero
     const multi = run.seats.length > 1;
-    const fearR = run.stats.fearRadius;
+    const s0 = run.stats; // solo: the hero's stats (fear: co-op uses the nearest hero's)
     const decoys = run.combat.decoys;
     this.rebuildGrid();
     const world = run.world;
@@ -281,7 +281,8 @@ export class MobManager {
       const p = multi ? run.nearestPlayer(m.x, m.z) : p0;
       m.tgtP = p;
       const pdist = Math.hypot(p.x - m.x, p.z - m.z) || 0.001;
-      m.fear = fearR > 0 && pdist < fearR + m.radius;
+      const fs = multi ? p.seat.stats : s0;
+      m.fear = fs.fearRadius > 0 && pdist < fs.fearRadius + m.radius;
       if (m.brain) m.brain.update(dt, pdist);
 
       // chase the player, or a cardboard decoy that's closer (bosses aren't fooled)
@@ -300,7 +301,7 @@ export class MobManager {
       let sp = m.speed;
       if (m.slowT > 0) sp *= 1 - m.slow;
       if (m.zoneSlow) sp *= 1 - m.zoneSlow;
-      if (m.fear) sp *= 1 - (run.stats.fearSlow || 0.3);
+      if (m.fear) sp *= 1 - (fs.fearSlow || 0.3);
       if (m.rootT > 0 || m.wind > 0 || m.brain?.busy) sp = 0;
       const touch = m.radius + tgt.radius;
       let want = 1;

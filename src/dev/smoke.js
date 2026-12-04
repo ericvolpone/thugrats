@@ -70,8 +70,13 @@ export const COOP_RUNS = [
 export function addSeatTo(run, heroId, { mirror = false, input = null } = {}) {
   const hero = heroById(heroId);
   if (!run || !hero) throw new Error(`addSeat: ${run ? `no hero "${heroId}"` : 'no run'}`);
-  const restore = Save.sandbox(freshProfile());
-  try { return run.addSeat(hero, { input: mirror ? 'mirror' : input }); } finally { restore(); }
+  const profile = freshProfile();
+  const restore = Save.sandbox(profile);
+  try {
+    const seat = run.addSeat(hero, { input: mirror ? 'mirror' : input });
+    seat.profile = profile; // its end-of-run rewards go here, never to the real save
+    return seat;
+  } finally { restore(); }
 }
 
 function mulberry32(a) {
@@ -104,7 +109,9 @@ function botInput(getRun) {
     const p = r.player;
     let tx = null, tz = null;
     const t = r.titans.find((tt) => tt.state === 'ready');
-    if (t) [tx, tz] = t.pos;
+    const down = r.seats.find((s) => s.player.downed && s !== r.seat); // co-op: go revive a teammate first
+    if (down) { tx = down.player.x; tz = down.player.z; }
+    else if (t) [tx, tz] = t.pos;
     else {
       let best = 30 * 30;
       for (const list of [r.pickups.gems, r.pickups.coins, r.pickups.chests]) {
@@ -129,6 +136,7 @@ function botInput(getRun) {
     st.jump = r.time < st.detourUntil;
     if (st.jump) [dx, dz] = [-dz * st.side + dx * 0.3, dx * st.side + dz * 0.3];
     for (const m of r.mobs.list) {
+      if (down) break; // reviving: stand your ground
       if (m.dead) continue;
       const ax = p.x - m.x, az = p.z - m.z, d2 = ax * ax + az * az;
       if (d2 > 36 || d2 < 1e-4) continue;
@@ -144,6 +152,9 @@ function botInput(getRun) {
   };
   return { move, turn: () => 0, jump: () => st.jump, signature: () => false };
 }
+
+/** Co-op mortal run: if nobody has gone down by this time, seat 1 is knocked down (to test revives). */
+const FORCE_DOWN_AT = 60;
 
 function pickCard(r, plan) {
   const cards = r.choice.cards ?? [];
@@ -197,7 +208,8 @@ async function smokeRun(spec, opts = {}) {
     secs: 0, died: false, ended: null, level: 1, kills: 0, gold: 0, xp: 0, bossKills: 0, titans: 0, abilities: [], dmg: {}, errors: [],
   };
   let r = null, xp = 0, picks = 0, steps = 0, diedAt = null;
-  const seatPicks = [0, 0, 0, 0], seatHurt = [0, 0, 0, 0];
+  const seatPicks = [0, 0, 0, 0], seatHurt = [0, 0, 0, 0], seatHits = [0, 0, 0, 0];
+  let simul = 0, forced = false;
   const restoreSave = Save.sandbox(freshProfile());
   silenceSfx(true);
   try {
@@ -205,13 +217,15 @@ async function smokeRun(spec, opts = {}) {
     try {
       r = new Run({ hero, map: mapById(spec.map), diff: D[spec.diff], input: botInput(() => r), ui: stubUi() });
       if (spec.hero2) addSeatTo(r, spec.hero2, { input: botInput(() => r) });
-      if (spec.god) r.hurtPlayer = () => {};
+      // unkillable: nothing lands, but co-op counts the hits aimed at each seat
+      if (spec.god) r.hurtPlayer = spec.hero2 ? (a, src, seat) => { seatHits[(seat ?? r.seat).index]++; } : () => {};
       else if (spec.hero2) {
         // co-op: count damage taken per seat (the inner, already-switched call does the counting)
         const hurt = r.hurtPlayer.bind(r);
         r.hurtPlayer = (a, src, seat) => {
           if (seat && seat !== r.seat) return hurt(a, src, seat);
           const p = r.player, before = p.hp;
+          if (!p.dead) seatHits[r.seat.index]++;
           hurt(a, src);
           seatHurt[r.seat.index] += Math.max(0, before - p.hp);
         };
@@ -227,12 +241,24 @@ async function smokeRun(spec, opts = {}) {
       Math.random = rng;
       try {
         for (let i = 0; i < CHUNK && steps < total && !r.ended; i++) {
-          if (r.choice) {
-            r.choice.lockUntil = 0;
-            r.choice.banishing = false;
-            seatPicks[r.seat.index]++;
-            r.choose(pickCard(r, BUILDS[r.hero.id]));
+          // every seat with cards picks (solo: just seat 0, as before); co-op: count the steps
+          // where two or more heroes had cards up at the same time
+          if (r.seats.filter((st) => st.choice).length > 1) simul++;
+          for (const st of r.seats) {
+            if (!st.choice) continue;
+            st.choice.lockUntil = 0;
+            st.choice.banishing = false;
+            seatPicks[st.index]++;
+            r.asSeat(st, () => r.choose(pickCard(r, BUILDS[r.hero.id]), st));
             picks++;
+          }
+          if (spec.hero2 && !spec.god && !forced && r.time >= FORCE_DOWN_AT) {
+            forced = true;
+            const s1 = r.seats[1];
+            if (!r.seats.some((st) => st.downs) && !s1.player.dead) {
+              r.asSeat(s1, () => { r.player.hp = 0; r.player.dead = true; r.knockDown(s1); });
+              out.forcedDown = true;
+            }
           }
           r.update(DT);
           steps++;
@@ -268,10 +294,17 @@ async function smokeRun(spec, opts = {}) {
     out.dmg = Object.fromEntries(Object.entries(r.dmgBy).map(([k, v]) => [k, Math.round(v)]).sort((a, b) => b[1] - a[1]));
     out.picks = picks;
     if (spec.hero2) {
+      out.simul = simul;
+      // scaling: mobScale / the spawn rate with every seat vs. the same run with one
+      const sc = r.coopScale(), seats = r.seats, hpN = r.mobScale().hp;
+      r.seats = [seats[0]];
+      const hp1 = r.mobScale().hp;
+      r.seats = seats;
+      out.scale = { hp: Math.round((hpN / hp1) * 1000) / 1000, spawn: sc.spawn };
       out.seats = r.seats.map((st) => ({
-        hero: st.hero.id, dead: !!st.player.dead, picks: seatPicks[st.index], levels: st.levelBonus.luck,
-        hurt: Math.round(seatHurt[st.index]), abilities: st.abilities.map((a) => a.def.id),
-        dmg: Math.round(st.abilities.reduce((t, a) => t + (r.dmgBy[a.def.id] ?? 0), 0)),
+        hero: st.hero.id, dead: !!st.player.dead, downs: st.downs, revives: st.revives, picks: seatPicks[st.index], levels: st.levelBonus.luck,
+        hurt: Math.round(seatHurt[st.index]), hits: seatHits[st.index], abilities: st.abilities.map((a) => a.def.id),
+        dmg: Math.round(Object.values(st.dmgBy).reduce((t, v) => t + v, 0)),
       }));
     }
     if (trace) out.trace = trace;
@@ -301,7 +334,16 @@ function checks(spec, o) {
       if (!(st.picks > 0)) f.push(`seat ${st.hero}: picked no cards`);
       if (spec.god && st.dead) f.push(`seat ${st.hero}: unkillable hero died`);
     }
-    if (!spec.god && !(o.seats?.[1]?.hurt > 0)) f.push('thugs never hurt seat 1');
+    // thugs go after seat 1 too (the long unkillable run counts the hits aimed at each seat;
+    // the mortal run's bots spread out and only a handful of hits land, so it just needs some damage taken)
+    if (spec.god && !(o.seats?.[1]?.hits > 0)) f.push('thugs never went for seat 1');
+    if (!spec.god && !o.seats?.some((st) => st.hurt > 0)) f.push('thugs never hurt anyone');
+    // session 4: simultaneous picks, downed + revived, scaling by seat count
+    if (!(o.simul > 0)) f.push('no simultaneous picks');
+    const n = o.seats?.length ?? 1;
+    if (Math.abs(o.scale?.hp - (1 + 0.6 * (n - 1))) > 1e-3 || Math.abs(o.scale?.spawn - (1 + 0.35 * (n - 1))) > 1e-3) f.push(`scaling ${JSON.stringify(o.scale)}`);
+    if (!spec.god && !o.seats?.some((st) => st.downs > 0)) f.push('nobody went down');
+    if (!spec.god && !o.seats?.some((st) => st.revives > 0)) f.push('a downed hero was never revived');
     if (o.seats?.every((st) => st.dead) && o.ended !== 'died') f.push('everyone died but the run never ended');
     // paused card steps count toward the step budget, and two seats pick twice as many cards
     if (!o.seats?.every((st) => st.dead) && o.secs < spec.secs * 0.97) f.push(`stopped early at ${o.secs}s`);
@@ -344,7 +386,7 @@ export async function smoke(opts = {}) {
     (spec.hero2 ? coop : results).push(o);
     console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'}`);
   }
-  if (coop.length) console.table(coop.flatMap((o) => o.seats.map((st) => ({ run: o.name, secs: o.secs, ...st, abilities: st.abilities.join(' '), ok: o.fails.length ? '✗' : '✓' }))));
+  if (coop.length) console.table(coop.flatMap((o) => o.seats.map((st) => ({ run: o.name, secs: o.secs, simul: o.simul, scaleHp: o.scale?.hp, forced: !!o.forcedDown, ...st, abilities: st.abilities.join(' '), ok: o.fails.length ? '✗' : '✓' }))));
   const rows = results.map((o) => ({
     run: o.name, secs: o.secs, died: o.died ? `@${o.diedAt}` : '', lvl: o.level, kills: o.kills, gold: o.gold, xp: o.xp,
     bosses: o.bossKills, titans: o.titans, abil: o.abilities.length, dmgLines: Object.keys(o.dmg).length,

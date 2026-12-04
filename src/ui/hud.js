@@ -1,6 +1,9 @@
 import { TIERS, tierColor } from '../data/tiers.js';
 import { SLOTS, SLOT_NAMES, itemById } from '../data/items.js';
 
+/** Co-op: each seat's colour (plates, pick panels, meter tabs). */
+const SEAT_COLORS = ['#58c4ff', '#ff9a1f', '#5dff9a', '#c45cff'];
+const firstName = (hero) => hero.name.split(' ')[0];
 const SLOT_LABEL = { ring: 'RING', title: 'TITLE', rep: 'REP', stash: 'CONTRA' };
 /** Friendly names for ability stats in tooltips. */
 const STAT_NAME = { damage: 'Damage', cooldown: 'Cooldown', area: 'Area', duration: 'Duration', count: 'Count', pierce: 'Pierce', range: 'Range',
@@ -16,6 +19,7 @@ const kindText = (def) => def.tags.filter((t) => t !== 'orbit').join(' · ').toU
 import { upgradeText } from '../game/stats.js';
 import { CHEST_LIFE } from '../game/pickups.js';
 import { banishKind } from '../game/upgrades.js';
+import { REVIVE_TIME } from '../game/run.js';
 import { fmtTime, fmtNum, el } from '../util.js';
 import { heroXpToNext, Save } from '../save.js';
 import { sfx } from '../audio.js';
@@ -41,17 +45,21 @@ export class Hud {
       if (act === 'quit') { this.togglePause(false); this.run?.end('quit'); }
       if (act === 'sig-auto' || act === 'sig-manual') { Save.setSigManual(act === 'sig-manual'); this.syncSigSetting(); }
     });
-    this.$('choice-reroll').addEventListener('click', () => this.run?.reroll());
-    this.$('choice-skip').addEventListener('click', () => this.run?.choose(null));
-    this.$('choice-banish').addEventListener('click', () => this.run?.toggleBanish());
+    // the shared buttons act for seat 0 (co-op draws a set of buttons per hero instead)
+    this.$('choice-reroll').addEventListener('click', () => this.run?.reroll(false, this.run.seats[0]));
+    this.$('choice-skip').addEventListener('click', () => this.run?.choose(null, this.run.seats[0]));
+    this.$('choice-banish').addEventListener('click', () => this.run?.toggleBanish(this.run.seats[0]));
     this.$('dm-reset').addEventListener('click', () => this.run && this.resetMeter());
     addEventListener('keydown', (e) => {
       if (!this.run || this.run.ended) return;
-      if (this.run.choice) {
+      if (this.run.picking) {
+        // keyboard = seat 0, the local hero (other seats' controllers: session 5)
+        const s0 = this.run.seats[0], c = s0.choice;
+        if (!c) return;
         const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-        if (i >= 0 && this.run.choice.cards[i]) this.run.choose(this.run.choice.cards[i]);
-        if (e.code === 'KeyR') this.run.reroll();
-        if (e.code === 'KeyB') this.run.toggleBanish();
+        if (i >= 0 && c.cards[i]) this.run.choose(c.cards[i], s0);
+        if (e.code === 'KeyR') this.run.reroll(false, s0);
+        if (e.code === 'KeyB') this.run.toggleBanish(s0);
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') this.togglePause();
@@ -88,6 +96,7 @@ export class Hud {
         requestAnimationFrame(() => requestAnimationFrame(() => h.classList.remove('on')));
       },
       showChoice: (c) => this.showChoice(c),
+      showChoices: (run) => this.showChoices(run),
       hideChoice: () => { this.$('choice').classList.add('hidden'); this.highlight([]); },
       showEnd: (r, run) => this.showEnd(r, run),
     };
@@ -95,6 +104,9 @@ export class Hud {
 
   /** Indices of your abilities that a hovered thing touches. Keys as in tipHtml, plus 'itd:<item id>'. */
   affected(key) {
+    return this.run.asSeat(this.run.seats[0], () => this.affected0(key));
+  }
+  affected0(key) {
     const r = this.run;
     const [kind, a1, a2] = key.split(':');
     if (kind === 'ab') return [+a1];
@@ -129,7 +141,11 @@ export class Hud {
   }
 
   /** 'ab:<index>' · 'it:<item id>' · 'is:<slot>:<index>' -> tooltip HTML ('' = none). */
+  /** HUD reads are about seat 0, the local hero, whichever seat the run has active. */
   tipHtml(key) {
+    return this.run.asSeat(this.run.seats[0], () => this.tipHtml0(key));
+  }
+  tipHtml0(key) {
     const r = this.run;
     const [kind, a1, a2] = key.split(':');
     if (kind === 'ab') {
@@ -166,6 +182,8 @@ export class Hud {
     this.$('pause').classList.add('hidden');
     this.$('toasts').innerHTML = '';
     this.buildSlots();
+    this.$('coop-plates')?.remove();
+    this.meterSeat = 0;
     this.resetMeter();
   }
 
@@ -179,12 +197,12 @@ export class Hud {
 
   togglePause(force) {
     const r = this.run;
-    if (!r || r.ended || r.choice) return;
+    if (!r || r.ended || r.picking) return;
     const on = force ?? !r.paused;
     r.paused = on;
     this.$('pause').classList.toggle('hidden', !on);
     this.highlight([]);
-    if (on) this.$('pause-build').innerHTML = this.buildHtml(r);
+    if (on) this.$('pause-build').innerHTML = r.asSeat(r.seats[0], () => this.buildHtml(r));
     this.syncSigSetting();
   }
 
@@ -193,7 +211,7 @@ export class Hud {
     const manual = Save.sigManual();
     const box = document.querySelector('.sig-setting');
     if (!box) return;
-    box.classList.toggle('hidden', !this.run?.hero.signature);
+    box.classList.toggle('hidden', !this.run?.seats[0].hero.signature);
     box.querySelector('[data-act="sig-auto"]').classList.toggle('ghost', manual);
     box.querySelector('[data-act="sig-manual"]').classList.toggle('ghost', !manual);
   }
@@ -271,6 +289,13 @@ export class Hud {
   update(dt) {
     const r = this.run;
     if (!r) return;
+    r.asSeat(r.seats[0], () => this.update0(dt));
+    if (r.seats.length > 1) this.updatePlates();
+  }
+
+  /** The HUD proper, read with seat 0 (the local hero) active. */
+  update0(dt) {
+    const r = this.run;
     const p = r.player;
     const s = r.stats;
     this.$('xpbar').querySelector('i').style.width = `${(r.xp / r.xpNext) * 100}%`;
@@ -377,44 +402,82 @@ export class Hud {
 
   // ── live damage meter (bottom right) ───────────────────
   /** Name + icon for a damage source id (ability id, 'burn', 'godfather'). */
-  dmgSource(id, run = this.run) {
+  dmgSource(id, hero = this.run.seats[0].hero) {
     // '<partner><<source>': a proc of one ability set off by another
     if (id.includes('<')) {
       const [to, from] = id.split('<');
-      const a = this.dmgSource(to, run), b = this.dmgSource(from, run);
+      const a = this.dmgSource(to, hero), b = this.dmgSource(from, hero);
       return { name: `${a.name} (${b.icon} proc)`, icon: a.icon, full: `${a.name}, set off by ${b.name}` };
     }
-    const sig = run.hero.signature;
+    const sig = hero.signature;
     if (sig && (id === sig.id || id === `sig_${sig.id}`)) return { name: sig.name, icon: sig.icon };
-    return run.hero.abilities.find((a) => a.id === id) ?? { name: id === 'burn' ? 'Burning' : id === 'godfather' ? 'Godfather Bodyguard' : id, icon: id === 'burn' ? '🔥' : '🤵' };
+    return hero.abilities.find((a) => a.id === id) ?? { name: id === 'burn' ? 'Burning' : id === 'godfather' ? 'Godfather Bodyguard' : id, icon: id === 'burn' ? '🔥' : '🤵' };
+  }
+
+  /** One meter per seat (solo: seat 0's meter is the run's dmgBy, so it reads as before). */
+  newMeter(seat) {
+    const r = this.run, by = seat.dmgBy;
+    return { seat, base: { ...by }, overBase: { ...seat.overBy }, t0: r.time, snaps: [{ t: r.time, by: { ...by } }], tick: 0, snapT: 0 };
   }
 
   resetMeter() {
+    this.meters = this.run.seats.map((s) => this.newMeter(s));
+    this.meterSeat = this.meterSeat ?? 0;
+  }
+
+  /** Co-op: a tab per hero above the meter rows. */
+  meterTabs() {
     const r = this.run;
-    this.meter = { base: { ...r.dmgBy }, overBase: { ...r.overBy }, t0: r.time, snaps: [{ t: r.time, by: { ...r.dmgBy } }], tick: 0, snapT: 0 };
+    let tabs = this.$('dm-tabs');
+    if (r.seats.length < 2) { tabs?.remove(); return; }
+    if (!tabs) {
+      tabs = el('div', '');
+      tabs.id = 'dm-tabs';
+      this.$('dm-rows').before(tabs);
+      tabs.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-seat]');
+        if (!b) return;
+        this.meterSeat = +b.dataset.seat;
+        for (const m of this.meters) m.tick = 0;
+      });
+    }
+    const key = r.seats.map((s) => s.hero.id).join() + this.meterSeat;
+    if (tabs.dataset.key === key) return;
+    tabs.dataset.key = key;
+    tabs.innerHTML = r.seats.map((s) => `<button data-seat="${s.index}" class="${s.index === this.meterSeat ? 'on' : ''}" style="--seat:${SEAT_COLORS[s.index] ?? '#fff'}">${s.hero.icon} ${firstName(s.hero)}</button>`).join('');
   }
 
   updateMeter(dt) {
-    const r = this.run, m = this.meter;
-    if (!m) return;
-    m.snapT += dt;
-    if (m.snapT >= 1) {
-      m.snapT = 0;
-      m.snaps.push({ t: r.time, by: { ...r.dmgBy } });
-      while (m.snaps.length > 2 && r.time - m.snaps[1].t >= 30) m.snaps.shift();
+    const r = this.run;
+    if (!this.meters) return;
+    for (const s of r.seats) if (!this.meters[s.index]) this.meters[s.index] = this.newMeter(s); // joined late
+    this.meterTabs();
+    if (!r.seats[this.meterSeat]) this.meterSeat = 0;
+    let m = null;
+    for (const mt of this.meters) {
+      const by = mt.seat.dmgBy;
+      mt.snapT += dt;
+      if (mt.snapT >= 1) {
+        mt.snapT = 0;
+        mt.snaps.push({ t: r.time, by: { ...by } });
+        while (mt.snaps.length > 2 && r.time - mt.snaps[1].t >= 30) mt.snaps.shift();
+      }
+      if (mt.seat.index === this.meterSeat) m = mt;
     }
+    if (!m) return;
     m.tick -= dt;
     if (m.tick > 0) return;
     m.tick = 0.25;
+    const by = m.seat.dmgBy, overBy = m.seat.overBy, hero = m.seat.hero;
     const old = m.snaps[0];
     const span = Math.max(1, r.time - old.t);
-    const rows = Object.keys(r.dmgBy).map((id) => ({ id, tot: r.dmgBy[id] - (m.base[id] ?? 0), over: (r.overBy[id] ?? 0) - (m.overBase?.[id] ?? 0), dps: (r.dmgBy[id] - (old.by[id] ?? 0)) / span }))
+    const rows = Object.keys(by).map((id) => ({ id, tot: by[id] - (m.base[id] ?? 0), over: (overBy[id] ?? 0) - (m.overBase?.[id] ?? 0), dps: (by[id] - (old.by[id] ?? 0)) / span }))
       .filter((x) => x.tot > 0).sort((a, b) => b.tot - a.tot).slice(0, 8);
     const top = rows[0]?.tot || 1;
     const dps = rows.reduce((a, x) => a + x.dps, 0);
     this.$('dm-total').textContent = `${fmtNum(Math.round(dps))} DPS`;
     this.$('dm-rows').innerHTML = rows.map((x) => {
-      const d = this.dmgSource(x.id);
+      const d = this.dmgSource(x.id, hero);
       // the hatched end of the bar is overkill (damage past what the thug had left)
       const over = Math.max(0, Math.min(x.tot, x.over)), pctOver = Math.round((over / x.tot) * 100);
       return `<div class="dm-row" title="${d.full ?? d.name}: ${fmtNum(Math.round(x.tot))} damage, ${pctOver}% overkill"><span class="ic">${d.icon}</span><div class="dm-bar"><i style="width:${(x.tot / top) * 100}%"></i><b class="ok" style="left:${((x.tot - over) / top) * 100}%;width:${(over / top) * 100}%"></b><span class="nm">${d.name}</span><span class="v">${pctOver >= 1 ? `<em>${pctOver}%</em> ` : ''}${fmtNum(Math.round(x.tot))}</span></div><span class="dps">${fmtNum(Math.round(x.dps))}</span></div>`;
@@ -589,47 +652,54 @@ export class Hud {
   }
 
   // ── choice cards ───────────────────────
+  /** One card button, read for the active seat. hl: hovering it lights up the HUD's ability bar (seat 0 only). */
+  cardButton(c, card, i, r, hl = true) {
+    const b = el('button', 'card');
+    const tier = card.tier ?? 0;
+    let col = tierColor(tier);
+    let html = '';
+    if (card.type === 'newAbility') {
+      col = '#f2c037';
+      // an ability from the hero's planned build (Kit tab) gets a bold yellow frame and a BUILD tag
+      const planned = Save.hero(r.hero.id).build?.includes(card.def.id);
+      if (planned) b.classList.add('planned');
+      html = `<span class="kind">${kindText(card.def)}</span><span class="tag">${planned ? '🛠 BUILD' : 'NEW ABILITY'}</span><div class="tier">Ability ${r.abilities.length + 1}/5</div><div class="ic">${card.def.icon}</div><div class="nm">${card.def.name}</div><div class="what">${card.def.desc}</div>`;
+    } else if (card.type === 'abilityUp') {
+      const a = card.ability, up = card.up;
+      const have = up.kind === 'pct' ? (a.inc[up.stat] ?? 0) * 100 : (a.add[up.stat] ?? 0);
+      const fmtTot = (v) => (up.fmt ? up.fmt(v) : up.kind === 'pct' ? `+${Math.round(v)}%` : `+${Math.round(v * 10) / 10}`);
+      html = `<span class="kind">${kindText(a.def)}</span><div class="tier">${TIERS[tier].name}</div><div class="ic">${a.def.icon}</div><div class="nm">${a.def.name}</div><div class="eff">${upgradeText(up, card.gain)}</div>
+        <div class="lvl">${have > 0 ? `${up.label}: ${fmtTot(have)} → ${fmtTot(have + card.gain)}` : `Lv ${a.level} → ${a.level + 1}`}</div>`;
+    } else if (card.type === 'item') {
+      const d = card.def;
+      const cur = card.owned?.power ?? 0;
+      const next = cur + card.gain;
+      const stack = d.slot === 'stash' && card.owned ? `×${card.owned.level + 1}` : null;
+      html = `${d.needsLabel ? `<span class="kind">FOR ${String(d.needsLabel).toUpperCase()}</span>` : ''}${d.jackpot ? '' : `<span class="tag">${stack ?? (card.owned ? `LV ${card.owned.level + 1}` : 'NEW')}</span>`}<div class="tier">${d.slot === 'stash' ? 'Contraband' : `${TIERS[tier].name} ${SLOT_NAMES[d.slot]}`}</div><div class="ic">${d.icon}</div><div class="nm">${d.name}</div>
+        <div class="eff">${d.desc(next, r)}</div>${card.owned ? `<div class="lvl">was: ${d.desc(cur)}</div>` : ''}<div class="aff">Affects: ${this.affectsText(d)}</div>`;
+    } else {
+      html = `<div class="ic">💰</div><div class="nm">Pocket Money</div><div class="eff">+${card.amount} gold</div>`;
+    }
+    b.style.setProperty('--tc', col);
+    if (card.maxes) { b.classList.add('maxout'); html = `<span class="maxed">${card.def?.jackpot ? 'JACKPOT · MAXED' : 'MAXED OUT'}</span>${html}`; }
+    const banishable = c.banishing && banishKind(card);
+    if (c.banishing) { b.classList.add(banishable ? 'banish' : 'nobanish'); b.disabled = !banishable; }
+    b.innerHTML = `<span class="kb">${i + 1}</span>${html}${banishable ? '<span class="ban">🚫 BANISH</span>' : ''}`;
+    if (hl && card.type === 'abilityUp') b.dataset.hl = `ab:${r.abilities.indexOf(card.ability)}`;
+    if (hl && card.type === 'item') b.dataset.hl = `itd:${card.def.id}`;
+    return b;
+  }
+
   showChoice(c) {
     const r = this.run;
+    this.$('choice').classList.remove('coop');
     this.$('choice-reason').textContent = c.reason ?? '';
     this.$('choice-title').textContent = c.kind === 'level' ? 'Level Up — pick one' : c.kind === 'market' ? '🕶️ Black Market — pick one' : 'Loot — pick one';
     const box = this.$('choice-cards');
     box.innerHTML = '';
     box.style.setProperty('--cols', c.cards.length);
     c.cards.forEach((card, i) => {
-      const b = el('button', 'card');
-      const tier = card.tier ?? 0;
-      let col = tierColor(tier);
-      let html = '';
-      if (card.type === 'newAbility') {
-        col = '#f2c037';
-        // an ability from the hero's planned build (Kit tab) gets a bold yellow frame and a BUILD tag
-        const planned = Save.hero(r.hero.id).build?.includes(card.def.id);
-        if (planned) b.classList.add('planned');
-        html = `<span class="kind">${kindText(card.def)}</span><span class="tag">${planned ? '🛠 BUILD' : 'NEW ABILITY'}</span><div class="tier">Ability ${r.abilities.length + 1}/5</div><div class="ic">${card.def.icon}</div><div class="nm">${card.def.name}</div><div class="what">${card.def.desc}</div>`;
-      } else if (card.type === 'abilityUp') {
-        const a = card.ability, up = card.up;
-        const have = up.kind === 'pct' ? (a.inc[up.stat] ?? 0) * 100 : (a.add[up.stat] ?? 0);
-        const fmtTot = (v) => (up.fmt ? up.fmt(v) : up.kind === 'pct' ? `+${Math.round(v)}%` : `+${Math.round(v * 10) / 10}`);
-        html = `<span class="kind">${kindText(a.def)}</span><div class="tier">${TIERS[tier].name}</div><div class="ic">${a.def.icon}</div><div class="nm">${a.def.name}</div><div class="eff">${upgradeText(up, card.gain)}</div>
-          <div class="lvl">${have > 0 ? `${up.label}: ${fmtTot(have)} → ${fmtTot(have + card.gain)}` : `Lv ${a.level} → ${a.level + 1}`}</div>`;
-      } else if (card.type === 'item') {
-        const d = card.def;
-        const cur = card.owned?.power ?? 0;
-        const next = cur + card.gain;
-        const stack = d.slot === 'stash' && card.owned ? `×${card.owned.level + 1}` : null;
-        html = `${d.needsLabel ? `<span class="kind">FOR ${String(d.needsLabel).toUpperCase()}</span>` : ''}${d.jackpot ? '' : `<span class="tag">${stack ?? (card.owned ? `LV ${card.owned.level + 1}` : 'NEW')}</span>`}<div class="tier">${d.slot === 'stash' ? 'Contraband' : `${TIERS[tier].name} ${SLOT_NAMES[d.slot]}`}</div><div class="ic">${d.icon}</div><div class="nm">${d.name}</div>
-          <div class="eff">${d.desc(next, r)}</div>${card.owned ? `<div class="lvl">was: ${d.desc(cur)}</div>` : ''}<div class="aff">Affects: ${this.affectsText(d)}</div>`;
-      } else {
-        html = `<div class="ic">💰</div><div class="nm">Pocket Money</div><div class="eff">+${card.amount} gold</div>`;
-      }
-      b.style.setProperty('--tc', col);
-      if (card.maxes) { b.classList.add('maxout'); html = `<span class="maxed">${card.def?.jackpot ? 'JACKPOT · MAXED' : 'MAXED OUT'}</span>${html}`; }
-      const banishable = c.banishing && banishKind(card);
-      if (c.banishing) { b.classList.add(banishable ? 'banish' : 'nobanish'); b.disabled = !banishable; }
-      b.innerHTML = `<span class="kb">${i + 1}</span>${html}${banishable ? '<span class="ban">🚫 BANISH</span>' : ''}`;
-      if (card.type === 'abilityUp') b.dataset.hl = `ab:${r.abilities.indexOf(card.ability)}`;
-      if (card.type === 'item') b.dataset.hl = `itd:${card.def.id}`;
+      const b = this.cardButton(c, card, i, r);
       b.addEventListener('click', () => r.choose(card));
       box.appendChild(b);
     });
@@ -657,6 +727,91 @@ export class Hud {
     this.$('choice').classList.remove('hidden');
   }
 
+  /**
+   * Co-op: every hero's pending card set at once, one panel each (labelled with the hero),
+   * each with its own reroll / banish / skip. Heroes who already picked wait in a slim panel.
+   * Everything is read from seat.choice, so session 5's per-seat controllers just call
+   * run.choose(card, seat) / reroll(false, seat) / toggleBanish(seat).
+   */
+  showChoices(run) {
+    const r = run, root = this.$('choice'), box = this.$('choice-cards');
+    const open = r.seats.filter((s) => s.choice);
+    if (!open.length) return;
+    root.classList.add('coop');
+    root.classList.remove('picklock');
+    clearTimeout(this.lockTimer);
+    this.$('choice-title').textContent = open.length > 1 ? 'Everyone picks' : `${firstName(open[0].hero)} is picking`;
+    this.$('choice-reason').textContent = 'The game waits until the whole crew has picked';
+    box.innerHTML = '';
+    for (const s of r.seats) {
+      const panel = el('div', 'seat-pick');
+      panel.style.setProperty('--seat', SEAT_COLORS[s.index] ?? '#fff');
+      panel.dataset.seat = s.index;
+      const who = `${s.hero.icon} ${s.hero.name}${s.index === 0 ? ' (you)' : ''}`;
+      if (!s.choice) {
+        panel.classList.add('done');
+        panel.innerHTML = `<div class="sp-head"><b>${who}</b><span>✓ picked, waiting for the crew</span></div>`;
+        box.appendChild(panel);
+        continue;
+      }
+      r.asSeat(s, () => {
+        const c = s.choice;
+        const title = c.kind === 'level' ? 'Level Up' : c.kind === 'market' ? '🕶️ Black Market' : 'Loot';
+        const note = c.banishing ? 'Pick the card to banish (the cards reroll for free)' : c.reason ?? '';
+        panel.innerHTML = `<div class="sp-head"><b>${who}</b><span>${title}${s.player.downed ? ' · 💀 down' : ''}</span></div><div class="sp-reason">${note}</div>`;
+        const row = el('div', 'sp-cards');
+        row.style.setProperty('--cols', c.cards.length);
+        c.cards.forEach((card, i) => {
+          const b = this.cardButton(c, card, i, r, s.index === 0);
+          b.addEventListener('click', () => r.choose(card, s));
+          row.appendChild(b);
+        });
+        const ctl = el('div', 'sp-ctl');
+        const btn = (txt, dis, fn, on = false) => {
+          const b = el('button', `btn ghost${on ? ' on' : ''}`, txt);
+          b.disabled = dis;
+          b.addEventListener('click', fn);
+          ctl.appendChild(b);
+        };
+        btn(`🎲 Reroll (${r.rerolls})`, r.rerolls <= 0, () => r.reroll(false, s));
+        btn(c.banishing ? '✖ Cancel banish' : `🚫 Banish (${r.banishes} left)`, !c.banishing && r.banishes <= 0, () => r.toggleBanish(s), !!c.banishing);
+        btn(`Skip (+${10 + r.level * 2} gold)`, false, () => r.choose(null, s));
+        panel.append(row, ctl);
+        const left = (c.lockUntil ?? 0) - performance.now();
+        if (left > 0) {
+          panel.classList.add('picklock');
+          setTimeout(() => panel.classList.remove('picklock'), left);
+        }
+      });
+      box.appendChild(panel);
+    }
+    root.classList.remove('hidden');
+  }
+
+  // ── co-op plates: the other heroes ─────────────────────
+  updatePlates() {
+    const r = this.run;
+    let box = this.$('coop-plates');
+    if (!box) {
+      box = el('div', '');
+      box.id = 'coop-plates';
+      this.$('resbar').after(box);
+    }
+    const others = r.seats.slice(1);
+    if (box.childElementCount !== others.length) {
+      box.innerHTML = others.map((s) => `<div class="plate" style="--seat:${SEAT_COLORS[s.index] ?? '#fff'}"><span class="pi">${s.hero.icon}</span><div class="pb"><div class="pn"><b>${firstName(s.hero)}</b><span></span></div><div class="php"><i></i><em></em></div></div></div>`).join('');
+    }
+    others.forEach((s, k) => {
+      const pl = box.children[k], p = s.player, max = s.stats?.maxHp || 1;
+      const down = !!p.downed || !!p.dead;
+      pl.classList.toggle('down', down);
+      pl.querySelector('.pn span').textContent = down ? '💀 DOWN' : `${Math.ceil(p.hp)} / ${Math.round(max)}`;
+      pl.querySelector('.php i').style.width = `${down ? 0 : (p.hp / max) * 100}%`;
+      // downed: the bar shows revive progress instead
+      pl.querySelector('.php em').style.width = `${down ? Math.min(1, s.reviveT / REVIVE_TIME) * 100 : 0}%`;
+    });
+  }
+
   buildHtml(r) {
     const s = r.stats;
     const abil = r.abilities.map((a, i) => `<div class="line" data-tip="ab:${i}"><span class="ic">${a.def.icon}</span><div><b>${a.def.name}</b> Lv ${a.level}<div class="d">${a.history.map((h) => `<span style="color:${tierColor(h.tier)}">${h.label}</span>`).join(', ') || 'base'}</div></div></div>`).join('');
@@ -673,12 +828,27 @@ export class Hud {
       </div>`;
   }
 
-  // ── end screen ─────────────────────────
+  // ── end screen ─────────────────────
+  /** Co-op: each hero's own rewards (hero XP, Rep, gear) and their top damage lines. */
+  coopRewards(res) {
+    return `<div class="coop-ends">${res.seats.map((st) => {
+      const total = Object.values(st.dmgBy).reduce((a, v) => a + v, 0);
+      const top = Object.entries(st.dmgBy).sort((a, b) => b[1] - a[1]).slice(0, 3)
+        .map(([id, v]) => { const d = this.dmgSource(id, st.hero); return `<div class="ce-dmg"><span>${d.icon} ${d.name}</span><span>${fmtNum(v)}</span></div>`; }).join('');
+      const lvl = st.levels > 0 ? ` · <b style="color:var(--gold)">LEVEL UP ${st.before} → ${st.after}</b>` : '';
+      const gear = st.gear.map((g) => `<div>🎁 <b>${g.piece.icon} ${g.piece.name}</b> <small>${g.set.icon} ${g.set.name}</small></div>`).join('');
+      return `<div class="ce" style="--seat:${SEAT_COLORS[st.seat] ?? '#fff'}"><h3>${st.hero.icon} ${st.hero.name}${st.dev ? ' <small>(dev seat, not saved)</small>' : ''}</h3>
+        <div>⭐ +${st.heroXp} hero XP${lvl}</div>${st.dev && st.rep ? `<div>🤝 +${st.rep} Rep (its own profile)</div>` : ''}${gear}
+        <div class="ce-sub">${fmtNum(Math.round(total))} damage${st.downs ? ` · 💀 down ${st.downs}×` : ''}${st.revives ? ` · 💚 revived ${st.revives}×` : ''}</div>${top}</div>`;
+    }).join('')}</div>`;
+  }
+
+  // ── end screen (solo, and the shared part of co-op) ─────
   showEnd(res, run) {
     const panel = this.$('end-panel');
     const dm = Object.entries(res.dmgBy).sort((a, b) => b[1] - a[1]);
     const total = dm.reduce((a, [, v]) => a + v, 0) || 1;
-    const name = (id) => this.dmgSource(id, run);
+    const name = (id) => this.dmgSource(id, run.seats[0].hero);
     const dmgRows = dm.slice(0, 8).map(([id, v]) => {
       const d = name(id);
       const over = Math.min(v, res.overBy?.[id] ?? 0);
@@ -691,10 +861,10 @@ export class Hud {
       <p style="color:var(--muted);margin:0">${res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
       ${res.victory ? `<p style="margin:4px 0 0">${res.evac ? `🚁 Evacuated after ${fmtTime(res.overtime)} of overtime — <b style="color:var(--gold)">+25% hero XP & Rep</b>` : res.outcome === 'died' ? `💀 Lasted ${fmtTime(res.overtime)} after the clear, but missed the chopper (no evac bonus)` : 'Left without the chopper (no evac bonus)'}</p>` : ''}</div>
       <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${run.titanKills}/${run.titans.length}<span>titans</span></div></div>
-      <div class="reward">⭐ +${res.heroXp} hero XP${lvl}</div>
+      ${res.seats ? '' : `<div class="reward">⭐ +${res.heroXp} hero XP${lvl}</div>`}
       <div class="reward">🤝 +${res.rep} Rep <span style="color:var(--muted);font-size:13px">(account-wide — spend it in the hideout's Rep tab)</span></div>
-      ${gear}
-      <h3 style="color:var(--gold);margin:12px 0 6px;font-size:16px">Damage by ability</h3>${dmgRows || '<div class="note">No damage dealt.</div>'}
+      ${res.seats ? this.coopRewards(res) : `${gear}
+      <h3 style="color:var(--gold);margin:12px 0 6px;font-size:16px">Damage by ability</h3>${dmgRows || '<div class="note">No damage dealt.</div>'}`}
       <div class="row"><button class="btn" id="end-home" data-default>Back to the Hideout</button><button class="btn ghost" id="end-retry">Run it back</button></div>`;
     this.$('end').classList.remove('hidden');
     this.$('end-home').onclick = () => { sfx('click'); this.cb.onHome(); };

@@ -12,7 +12,7 @@
 export const SEAT_KEYS = [
   'hero', 'player', 'abilities', 'items', 'abilItems', 'stats', 'loadout', 'flags', 'res', 'counters', 'buffs', 'leech',
   'levelBonus', 'startId', 'rerolls', 'maxed', 'banished', 'banishes', 'runLinks', 'aliases', 'sigLock', 'sigUses',
-  'queue', 'choice',
+  'queue', 'choice', 'log', 'gearDrops',
 ];
 
 export class Seat {
@@ -44,6 +44,17 @@ export class Seat {
     this.queue = []; // pending level-up / loot / market choices
     this.choice = null;
     this.input = null; // co-op: seat 0 uses run.input; others an Input-like, 'mirror' or null (not a seat key)
+    this.gearDrops = []; // gear pieces Crime Titans dropped for this hero
+    this.log = null; // RunLog: each hero's own playtest log (the run makes it)
+    // not seat keys (run.dmgBy stays the shared meter): this hero's damage by source. Solo: the
+    // same objects as run.dmgBy / run.overBy; co-op: its own.
+    this.dmgBy = {};
+    this.overBy = {};
+    // co-op downed state: time a teammate has spent reviving, and counts
+    this.reviveT = 0;
+    this.downs = 0;
+    this.revives = 0;
+    this.profile = null; // dev-added seats: the in-memory save profile their rewards go to (never written)
   }
 
   /** Dev summary for thugrats.seats(). */
@@ -51,7 +62,7 @@ export class Seat {
     const p = this.player;
     return {
       seat: this.index, hero: this.hero.id, hp: p ? `${Math.round(p.hp)}/${Math.round(this.stats?.maxHp ?? 0)}` : '-',
-      dead: !!p?.dead, x: p ? +p.x.toFixed(1) : null, z: p ? +p.z.toFixed(1) : null,
+      dead: !!p?.dead, downed: !!p?.downed, x: p ? +p.x.toFixed(1) : null, z: p ? +p.z.toFixed(1) : null,
       abilities: this.abilities.map((a) => a.def.id).join(' '),
       items: Object.values(this.items).flat().map((i) => i.def.id).join(' '),
       res: this.res ? `${Math.round(this.res.value)}/${this.res.max}` : '-', queue: this.queue.length,

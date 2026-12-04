@@ -580,3 +580,44 @@ details.kit-ov > summary b { color: var(--gold); }
 .card.planned .tag { background: #ffe14d; color: #1a1205; font-size: 11px; }
 /* roster card: clears and gear found */
 .hero-card .hp-prog { display: flex; gap: 8px; font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
+
+/* ── co-op (phase 1, session 4): simultaneous picks, teammate plates, meter tabs, end rewards ── */
+#choice.coop .panel > .row, #choice.coop #choice-banish-note, #choice.coop .pad-hint { display: none; }
+#choice.coop .panel { max-width: min(1500px, 98vw); }
+#choice.coop #choice-cards { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 14px; max-width: none; }
+.seat-pick { flex: 1 1 460px; max-width: 720px; border: 2px solid var(--seat, #58c4ff); border-radius: 18px; padding: 10px; background: rgba(0, 0, 0, 0.25); }
+.seat-pick.done { flex: 0 1 260px; opacity: 0.6; }
+.seat-pick .sp-head { display: flex; gap: 10px; align-items: baseline; justify-content: center; flex-wrap: wrap; font: 18px 'Lilita One'; color: var(--seat); }
+.seat-pick .sp-head span { color: var(--muted); font-size: 14px; }
+.seat-pick .sp-reason { text-align: center; color: var(--blue); font-size: 13px; min-height: 16px; }
+.seat-pick .sp-cards { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.seat-pick .card { min-height: 170px; padding: 10px 8px; }
+.seat-pick .card .ic { font-size: 30px; }
+.seat-pick .card .nm { font-size: 16px; }
+.seat-pick .sp-ctl { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.seat-pick .sp-ctl .btn { padding: 6px 10px; font-size: 13px; }
+.seat-pick .sp-ctl .btn.on { border-color: #ff4d4d; color: #ff8080; }
+.seat-pick.picklock .card, .seat-pick.picklock .btn { pointer-events: none; }
+.seat-pick.picklock .card { filter: saturate(0.4) brightness(0.8); }
+#coop-plates { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; pointer-events: none; }
+#coop-plates .plate { display: flex; align-items: center; gap: 6px; width: 190px; background: rgba(0, 0, 0, 0.5); border-left: 3px solid var(--seat); border-radius: 8px; padding: 3px 6px; }
+#coop-plates .pi { font-size: 20px; }
+#coop-plates .pb { flex: 1; min-width: 0; }
+#coop-plates .pn { display: flex; justify-content: space-between; font: 12px 'Lilita One'; color: var(--seat); }
+#coop-plates .pn span { color: #fff; }
+#coop-plates .php { position: relative; height: 7px; background: rgba(255, 255, 255, 0.12); border-radius: 4px; overflow: hidden; }
+#coop-plates .php i { position: absolute; inset: 0; width: 100%; background: linear-gradient(#ff6b5a, #c8281e); }
+#coop-plates .php em { position: absolute; inset: 0; width: 0; background: #5dff9a; }
+#coop-plates .plate.down { border-left-color: #ff4a4a; }
+#coop-plates .plate.down .pn span { color: #ff8080; }
+#dm-tabs { display: flex; gap: 4px; margin: 2px 0 4px; pointer-events: auto; }
+#dm-tabs button { flex: 1; font: 11px 'Lilita One'; color: var(--muted); background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px; padding: 2px 4px; cursor: pointer; }
+#dm-tabs button.on { color: #fff; border-color: var(--seat); box-shadow: inset 0 -2px 0 var(--seat); }
+.coop-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+.coop-ends .ce { border: 2px solid var(--seat); border-radius: 12px; padding: 8px 10px; background: rgba(0, 0, 0, 0.25); font-size: 14px; }
+.coop-ends .ce h3 { margin: 0 0 4px; font-size: 16px; color: var(--seat); }
+.coop-ends .ce small { color: var(--muted); }
+.coop-ends .ce-sub { color: var(--muted); font-size: 12px; margin: 4px 0 2px; }
+.coop-ends .ce-dmg { display: flex; justify-content: space-between; font-size: 12px; }
+.seat-pick .card { padding-top: 26px; }
+.seat-pick .card .kind { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

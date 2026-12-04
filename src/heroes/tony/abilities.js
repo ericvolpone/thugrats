@@ -75,7 +75,7 @@ function rageTick(run, dt) {
   if (c.rageT >= 0.5) {
     c.rageT = 0;
     for (const id of ['lariat', 'little_bro']) {
-      const v = run.dmgBy[id] ?? 0, key = `rageDmg_${id}`;
+      const v = run.seat.dmgBy[id] ?? 0, key = `rageDmg_${id}`;
       if (v > (c[key] ?? 0)) rage(run, 1);
       c[key] = v;
     }

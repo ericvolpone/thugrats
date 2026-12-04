@@ -163,3 +163,60 @@ About 140 references to `run.player` live in hero ability code, where it means "
 - Fear radius (`run.stats.fearRadius` in `mobs.update`) uses seat 0's stats.
 - The signature only fires for seat 0 on Manual (`input.signature`). On Manual, seat 1's meter sits full.
 - The flow field follows seat 0 only.
+
+### Session 4: picks, downed heroes, scaling, HUD (branch `claude/coop-4-e72f0a`)
+**Built** (all co-op-only behaviour is behind `run.seats.length > 1`; the solo path is unchanged and draws the same `Math.random` sequence)
+- **Simultaneous picks.** `run.openSeatChoices()` gives every seat with a queued card its own `seat.choice` at once, downed heroes included. The game stays paused until no seat has a choice left (`run.picking`). A seat with more cards queued gets the next one as soon as it picks.
+  - `reroll(free, seat)`, `toggleBanish(seat)` and `choose(card, seat)` take the seat they act for and run under `asSeat`. The active seat stays seat 0 the whole time, so the old "the choosing seat stays active" trick is gone in co-op.
+  - Market and contraband were already per seat (each seat's own queue, offers and stash).
+  - Solo keeps `nextChoiceSeat` / `openNextChoice` and the old screen.
+  - UI: `hud.showChoices(run)` draws one panel per seat: hero name, colour, `(you)` on seat 0, and its own Reroll / Banish / Skip with its own pick lock. Seats that have picked show a slim "waiting for the crew" panel. Keyboard 1–3/R/B go to seat 0. Session 5's controllers just call the seat-taking methods. Screenshot: `coop-session4-picks.jpg` in the shared notes folder.
+  - `main.js` and the pause toggle check `run.picking` instead of `run.choice`.
+- **HUD reads seat 0.** `hud.update`, the tooltips, the ability highlight and the pause build go through `run.asSeat(run.seats[0], …)`, so the HUD never shows another seat.
+- **Downed and revive.** At 0 HP a co-op hero goes down (`p.dead = true`, `p.downed = true`), so every existing dead check means thugs ignore it and it can't move, cast, regen or pick up. `run.knockDown(seat)` draws a floor ring the size of the revive range with a green arc. `run.updateRevives` fills the arc while a living teammate stands within `REVIVE_RANGE` (1.8m), and drains it at half speed otherwise. After `REVIVE_TIME` (3s), `run.revive(seat)` gets the hero up at `REVIVE_HP` (30%). Everyone down still ends the run (`end('died')`). Heroes whose rig has no death pose get tipped over.
+- **Scaling.** `COOP_HP_PER_SEAT = 0.6` and `COOP_SPAWN_PER_SEAT = 0.35`, applied through `run.coopScale()`.
+  - HP goes through `mobScale`, for regular thugs and bosses/titans alike (bosses would melt otherwise).
+  - The spawn factor scales both the director's spawn rate and its alive-target. Scaling only the rate does little once the target is reached.
+- **Fear** uses the stats of the hero the thug is chasing (`m.tgtP.seat.stats`). Solo still uses `run.stats`.
+- **Manual signature per seat.** `updateHero` reads `seat.input.signature?.()`; seat 0 still reads `run.input`, and `'mirror'` copies seat 0's press. Session 5 only has to give seat 1 an input with `signature()`.
+- **Per-seat state.**
+  - `log` (RunLog) and `gearDrops` are now seat keys.
+  - Each seat has `dmgBy` / `overBy`. Solo, these are the run's own objects. When the first extra seat joins, seat 0 gets a copy and `run.dmgBy` stays the total.
+  - `runlog.js` and Tony's rage trickle read `run.seat.dmgBy`.
+  - `seat.downs` / `seat.revives` count downs and revives. `seat.profile` holds a dev seat's in-memory save.
+- **HUD.**
+  - Teammate plates (`#coop-plates` under the resource bar): icon, name, HP. When downed they show `💀 DOWN` with a revive bar.
+  - The damage meter keeps a meter per seat, with tabs (`#dm-tabs`) in co-op. Solo looks the same (seat 0's meter is the run's `dmgBy`).
+- **End of run** (`endCoop`). Each seat, under its own save (`run.seatSave`: the real save, or a dev seat's sandboxed profile):
+  - Gets its hero XP, run count and gear drops.
+  - Gets a run log. The real save stores it; a dev seat's is built into `seat.lastLog` and never stored.
+  - Titans roll gear per seat. Clears are recorded per seat.
+  - Rep is account-wide, so it's paid once per save profile.
+  - The end screen shows a card per hero. `result` keeps seat 0's fields at the top level plus `seats`.
+
+**Smoke**
+- The pick loop now picks for every seat with cards (solo: just seat 0, as before).
+- New coop checks:
+  - `simul > 0`: steps where two or more seats had cards up at the same time.
+  - Scaling: `mobScale().hp` with every seat vs. with one seat = 1.6, and the spawn factor = 1.35.
+  - In the mortal run, someone went down and someone got revived. If nobody is down by 60s, seat 1 is knocked down (`FORCE_DOWN_AT`), and the bots walk to a downed teammate.
+- **Changed check:** "thugs hurt seat 1" became "thugs went for seat 1" (hits aimed at seat 1, counted in the unkillable run) plus "someone took damage" in the mortal run.
+  - Why: with scaling and the per-seat meter, the mortal Tony+Prof bots spread out (up to 78m apart) and only about 10 hits land all run, all on Tony. That is run dynamics, not a targeting bug: in the long run thugs aim 14 hits at Babyface.
+- Per-seat `dmg` now comes from `seat.dmgBy`. Before, it summed `run.dmgBy` by ability id, which merged same-hero seats.
+
+**Verified**
+- `thugrats.smoke({compare: true, coop: true})`: ok, no fails, no diffs. The solo result JSON is **byte-identical** to `docs/coop-baseline.json` (not re-recorded). The numbers repeat after a cold reload.
+  - Lenny+Babyface, unkillable, 239.3s: 1315 kills, level 18, 17 simultaneous-pick steps, scale 1.6/1.35. Lenny 39.3k dmg, 19 picks; Babyface 120.9k dmg, 18 picks.
+  - Tony+Prof, mortal, 179.5s: 811 kills, level 13, 12 simultaneous-pick steps. Prof was forced down at 60s and revived by Tony's bot; both alive at the end. Tony 25.4k dmg, hurt 177; Prof 24.7k dmg.
+- `npx vite build` passes.
+- Live run, no console errors: Lenny plus `thugrats.addSeat('babyface' | 'prof', {mirror: true})`.
+  - The pick screen showed both heroes' cards. Picking for seat 1 first kept the game paused until seat 0 picked.
+  - The plate showed HP, then `DOWN` with revive progress. The downed hero lay in the ring and was revived after 3s at 30% HP.
+  - The meter tabs switch between the heroes' lines.
+  - The end screen showed a card per hero. The dev seat's XP went to its sandbox profile, and the real save's Babyface entry was unchanged.
+
+**Left for session 5**
+- Per-seat controllers: give `seat.input` a real Input with `move/jump/signature`, and route pad buttons to `choose/reroll/toggleBanish(…, seat)`. Pad navigation (`padnav.js`) still only knows the shared `#choice-reroll` / `#choice-banish` buttons, which are hidden in co-op.
+- Camera framing all heroes. The hideout's "Add player 2" button; the real seat 1 has no `profile`, so it already saves to the real save.
+- The flow field still follows seat 0 only. Pickup magnet, evac and the rest already handle downed heroes as dead.
+- Not done: brief invulnerability after a revive, and whether item `onKill`/heal effects should help downed teammates. Balance of the 0.6/0.35 constants is untested by hand.

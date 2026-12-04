@@ -78,7 +78,7 @@ home.show();
 
 const padNav = new PadNav({
   input,
-  onPause: () => { if (active === 'run' && run && !run.ended && !run.choice) hud.togglePause(); },
+  onPause: () => { if (active === 'run' && run && !run.ended && !run.picking) hud.togglePause(); },
   onBack: (layer) => { if (layer === 'pause') hud.togglePause(false); else if (layer === 'home') home.back(); },
 });
 

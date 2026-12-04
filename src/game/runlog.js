@@ -71,17 +71,17 @@ export class RunLog {
     if (r.time < this.nextSnap) return;
     this.nextSnap += SNAP_EVERY;
     const d = {};
-    for (const k in r.dmgBy) d[k] = Math.round(r.dmgBy[k]);
+    for (const k in r.seat.dmgBy) d[k] = Math.round(r.seat.dmgBy[k]);
     this.snaps.push({ t: Math.round(r.time), lvl: r.level, hp: Math.round(r.player.hp), mobs: r.mobs.list?.length ?? undefined, dmg: d });
   }
 
   build(outcome) {
     const r = this.run;
-    const total = Object.values(r.dmgBy).reduce((a, v) => a + v, 0) || 1;
+    const total = Object.values(r.seat.dmgBy).reduce((a, v) => a + v, 0) || 1;
     const STATS = ['damage', 'cooldown', 'area', 'duration', 'count', 'pierce'];
     const abilities = r.abilities.map((a) => {
       const id = a.def.id;
-      const dmg = r.dmgBy[id] ?? 0;
+      const dmg = r.seat.dmgBy[id] ?? 0;
       const since = this.acquired[id] ?? 0;
       const stats = {};
       for (const k of STATS) if (a.def.base[k] != null) stats[k] = r1(a.stat(k));
@@ -89,14 +89,14 @@ export class RunLog {
         id, name: a.def.name, tags: a.def.tags,
         acquired: since, upgrades: this.ups[id]?.length ?? 0,
         damage: Math.round(dmg), share: r1((dmg / total) * 100),
-        overkill: Math.round(r.overBy?.[id] ?? 0), overkillPct: r1(((r.overBy?.[id] ?? 0) / Math.max(1, dmg)) * 100),
+        overkill: Math.round(r.seat.overBy?.[id] ?? 0), overkillPct: r1(((r.seat.overBy?.[id] ?? 0) / Math.max(1, dmg)) * 100),
         dps: r1(dmg / Math.max(1, r.time - since)),
         stats, upgradeLog: this.ups[id] ?? [],
       };
     }).sort((a, b) => b.damage - a.damage);
     // damage from things that aren't abilities (talent procs, items, pet...)
     const other = {};
-    for (const k in r.dmgBy) if (!r.abilityById(k)) other[k] = Math.round(r.dmgBy[k]);
+    for (const k in r.seat.dmgBy) if (!r.abilityById(k)) other[k] = Math.round(r.seat.dmgBy[k]);
     const items = r.allItems().map((it) => ({ id: it.def.id, slot: it.def.slot, tier: tierName(it.tier), level: it.level, power: r1(it.power) }));
     const s = r.stats;
     return {

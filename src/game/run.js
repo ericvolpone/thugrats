@@ -34,6 +34,14 @@ const CRIT_COLORS = ['#ffd23f', '#ff9a1f', '#ff3b3b', '#c45cff'];
 /** How long level-up / loot cards ignore input after they appear. */
 const PICK_LOCK_MS = 1000;
 
+/** Co-op (2+ seats) only: thug HP and spawn rate grow by these per extra hero. */
+export const COOP_HP_PER_SEAT = 0.6;
+export const COOP_SPAWN_PER_SEAT = 0.35;
+/** Co-op downed heroes: a living teammate within REVIVE_RANGE (m) for REVIVE_TIME (s) gets them up at REVIVE_HP of max HP. */
+export const REVIVE_RANGE = 1.8;
+export const REVIVE_TIME = 3;
+export const REVIVE_HP = 0.3;
+
 export class Run {
   constructor({ hero, map, diff, input, ui }) {
     // seats: one per hero (co-op). The active seat's fields read as the run's own (seat.js).
@@ -79,6 +87,8 @@ export class Run {
     this.result = null;
     this.dmgBy = {};
     this.overBy = {}; // overkill: damage past what the thug had left (part of dmgBy)
+    this.seat.dmgBy = this.dmgBy; // solo: the hero's own meter is the run's
+    this.seat.overBy = this.overBy;
     this.fedsArrived = false;
     this.clearedAt = null; // run time the final Crime Titan died
     this.evac = null; // the chopper, once the map is cleared
@@ -174,11 +184,18 @@ export class Run {
    * next to seat 0. input: an Input-like {move(), jump()}, 'mirror' (copies seat 0) or null (stands still).
    */
   addSeat(hero, { input = null } = {}) {
+    const s0 = this.seats[0];
+    if (s0.dmgBy === this.dmgBy) { // co-op from here: seat 0 gets its own meter (the run's stays the total)
+      s0.dmgBy = { ...this.dmgBy };
+      s0.overBy = { ...this.overBy };
+    }
     const seat = new Seat(this.seats.length, hero);
     seat.input = input;
     this.seats.push(seat);
     const p0 = this.seats[0].player;
     this.asSeat(seat, () => {
+      this.log = new RunLog(this);
+      this.gearDrops = [];
       this.loadout = buildLoadout(hero);
       this.flags = { ...this.loadout.flags };
       this.player = new Player(this, hero);
@@ -202,6 +219,13 @@ export class Run {
     });
     return seat;
   }
+  /** Run fn with `seat`'s save: the real one, or a dev-added seat's in-memory profile (never written). */
+  seatSave(seat, fn) {
+    const restore = seat.profile ? Save.sandbox(seat.profile) : null;
+    try { return fn(); } finally { restore?.(); }
+  }
+  /** Is anyone choosing a card (the game is paused for it)? */
+  get picking() { return this.seats.some((s) => s.choice); }
   /** Add to the hero's resource meter (Rage, Focus...). */
   gainRes(n) {
     const r = this.res;
@@ -310,13 +334,21 @@ export class Run {
   mark(m, d, cb) { this.combat.mark(m, d, cb); }
   spawnGoon(o) { return this.combat.spawnGoon(o); }
 
+  /** Co-op scaling by seat count (×1 solo): thug HP and spawn rate. */
+  coopScale() {
+    const n = this.seats.length;
+    if (n <= 1) return { hp: 1, spawn: 1 };
+    return { hp: 1 + COOP_HP_PER_SEAT * (n - 1), spawn: 1 + COOP_SPAWN_PER_SEAT * (n - 1) };
+  }
+
   mobScale(boss = false) {
+    const co = this.seats.length > 1 ? this.coopScale().hp : 1;
     const tm = this.time / 60;
     const over = Math.max(0, (this.time - this.cfg.duration) / 60);
     const feds = 1 + over * 0.6 + over * over * 0.2;
-    if (boss) return { hp: this.diff.hp * (1 + 0.1 * tm) * feds, dmg: this.diff.dmg * (1 + 0.05 * tm) * feds };
+    if (boss) return { hp: this.diff.hp * (1 + 0.1 * tm) * feds * co, dmg: this.diff.dmg * (1 + 0.05 * tm) * feds };
     return {
-      hp: this.diff.hp * (1 + 0.12 * tm + 0.011 * tm * tm) * feds,
+      hp: this.diff.hp * (1 + 0.12 * tm + 0.011 * tm * tm) * feds * co,
       dmg: this.diff.dmg * (1 + 0.07 * tm) * feds,
       xp: 1 + tm * 0.1,
     };
@@ -408,6 +440,11 @@ export class Run {
     if (id) {
       this.dmgBy[id] = (this.dmgBy[id] ?? 0) + dmg;
       if (dmg > hpLeft) this.overBy[id] = (this.overBy[id] ?? 0) + dmg - hpLeft;
+      const sb = this.seat.dmgBy;
+      if (sb !== this.dmgBy) { // co-op: this hero's own meter too
+        sb[id] = (sb[id] ?? 0) + dmg;
+        if (dmg > hpLeft) this.seat.overBy[id] = (this.seat.overBy[id] ?? 0) + dmg - hpLeft;
+      }
     }
     if (o.knock && m.tier < 2) {
       const fx = o.fromX ?? this.player.x, fz = o.fromZ ?? this.player.z;
@@ -497,7 +534,9 @@ export class Run {
         this.world.altars[t.i].beam.material.opacity = 0;
       }
       for (let i = 0; i < 25; i++) this.pickups.coin(m.x + rand(-3, 3), m.z + rand(-3, 3), 4);
-      const gear = t ? this.rollGearDrop(t.i) : null;
+      // co-op: every hero rolls for their own set's piece; the loot card shows seat 0's roll
+      const gear = !t ? null : this.seats.length === 1 ? this.rollGearDrop(t.i)
+        : this.seats.map((s) => this.asSeat(s, () => this.seatSave(s, () => this.rollGearDrop(t.i))))[0];
       this.addXp(this.xpNext - this.xp + 0.01, true);
       // loot card: what the titan left (always shown, so you know the gear roll happened)
       this.ui.loot?.({ title: `${def.name} has fallen!`, gear, final: !!def.final, gold: def.final ? 100 : 140 });
@@ -505,7 +544,8 @@ export class Run {
       if (def.final) {
         // the clear is banked now; the run goes on until you evacuate (or don't make it)
         this.clearedAt = this.time;
-        Save.recordClear(this.hero.id, this.map.id, this.diffIndex);
+        if (this.seats.length === 1) Save.recordClear(this.hero.id, this.map.id, this.diffIndex);
+        else for (const s of this.seats) this.seatSave(s, () => Save.recordClear(s.hero.id, this.map.id, this.diffIndex));
         this.contracts += 2; // two Contraband picks to gear up for the Feds
         this.pickups.market.open = true;
         this.toast('🚁 Get to the chopper (H on the minimap) to get out with a bonus. Or cash your 2 contracts at the Black Market ($) and see how long you last against the Feds.');
@@ -589,8 +629,70 @@ export class Run {
       p.hp = 0;
       p.dead = true;
       sfx('defeat');
+      if (this.seats.length > 1) this.knockDown(this.seat);
       if (this.seats.every((s) => s.player.dead)) this.later(1.6, () => this.end('died'));
     }
+  }
+
+  /** Co-op: the active hero is down (dead flag set): thugs ignore it, it can't act, a teammate can revive it. */
+  knockDown(seat) {
+    const p = seat.player;
+    p.downed = true;
+    p.shield = 0;
+    seat.reviveT = 0;
+    seat.downs++;
+    if (!p.reviveRing) {
+      // a floor ring the size of the revive range, and a green arc that fills as a teammate revives
+      const mat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.RingGeometry(REVIVE_RANGE - 0.12, REVIVE_RANGE, 48), mat('#ff4a4a', 0.55));
+      const bar = new THREE.Mesh(new THREE.RingGeometry(REVIVE_RANGE - 0.3, REVIVE_RANGE, 48), mat('#5dff9a', 0.85));
+      bar.renderOrder = 2;
+      g.add(base, bar);
+      g.rotation.x = -Math.PI / 2;
+      g.userData.bar = bar;
+      this.scene.add(g);
+      p.reviveRing = g;
+    }
+    p.reviveRing.visible = true;
+    p.reviveRing.userData.bar.geometry.setDrawRange(0, 0);
+    // lie down (heroes whose rig has no death pose of its own get tipped over)
+    if (!p.model?.animator?.n?.hips && !p.model?.animator?.mixer) p.root.rotation.x = -1.3;
+    p.pickupRing.visible = false;
+    if (this.seats.some((s) => !s.player.dead)) this.toast(`💀 ${seat.hero.name} is down! Stand next to them for ${REVIVE_TIME}s to get them up.`);
+  }
+
+  /** Co-op: a living teammate standing in a downed hero's ring revives them; walking off drains the bar. */
+  updateRevives(dt) {
+    for (const s of this.seats) {
+      const p = s.player;
+      if (!p.downed) continue;
+      const helper = this.seats.find((o) => o !== s && !o.player.dead
+        && Math.hypot(o.player.x - p.x, o.player.z - p.z) < REVIVE_RANGE && Math.abs(o.player.y - p.y) < 2);
+      s.reviveT = helper ? s.reviveT + dt : Math.max(0, s.reviveT - dt * 0.5);
+      const ring = p.reviveRing;
+      if (ring) {
+        ring.position.set(p.x, p.ground + 0.07, p.z);
+        ring.userData.bar.geometry.setDrawRange(0, 6 * Math.round(48 * Math.min(1, s.reviveT / REVIVE_TIME)));
+      }
+      if (s.reviveT >= REVIVE_TIME) this.revive(s);
+    }
+  }
+
+  revive(seat) {
+    const p = seat.player;
+    if (!p.downed || this.ended) return;
+    p.downed = false;
+    p.dead = false;
+    p.hp = Math.max(1, seat.stats.maxHp * REVIVE_HP);
+    seat.reviveT = 0;
+    seat.revives++;
+    if (p.reviveRing) p.reviveRing.visible = false;
+    p.root.rotation.x = 0;
+    p.pickupRing.visible = true;
+    this.fx.ring(p.x, p.z, 2.4, '#5dff9a', 0.6);
+    sfx('levelup', 0.15);
+    this.toast(`💚 ${seat.hero.name} is back up!`);
   }
 
   heal(v) {
@@ -665,15 +767,14 @@ export class Run {
     return true;
   }
 
-  /** The seat whose card is up next (co-op: seats take turns; simultaneous picks are session 4). */
+  /** Solo: the seat whose card is up next (co-op uses openSeatChoices: everyone picks at once). */
   nextChoiceSeat() {
     if (this.seats.some((s) => s.choice)) return null;
     return this.seats.find((s) => s.queue.length && !s.player.dead) ?? null;
   }
 
   openNextChoice(seat = this.nextChoiceSeat()) {
-    // the choosing seat stays active while the game is paused, so the cards, reroll and
-    // banish all act on that hero; choose() switches back to seat 0
+    // solo: the one seat (co-op: openSeatChoices)
     this.useSeat(seat);
     const q = this.queue.shift();
     const cards = this.offersFor(q);
@@ -682,23 +783,53 @@ export class Run {
     this.ui.showChoice(this.choice);
   }
 
-  reroll(free = false) {
+  /**
+   * Co-op: every seat with a pending card gets its own card set at once (downed heroes too);
+   * the game stays paused until all of them have picked. Choice state lives on each seat
+   * (seat.choice), and reroll / banish / choose take the seat they act for.
+   */
+  openSeatChoices() {
+    let opened = false;
+    for (const s of this.seats) {
+      if (s.choice || !s.queue.length || (s.player.dead && !s.player.downed)) continue;
+      this.asSeat(s, () => {
+        const q = this.queue.shift();
+        this.choice = { ...q, cards: this.offersFor(q), lockUntil: performance.now() + PICK_LOCK_MS };
+      });
+      opened = true;
+    }
+    if (!this.picking) return false;
+    this.paused = true;
+    if (opened) sfx('select', 0.05);
+    this.ui.showChoices?.(this);
+    return true;
+  }
+
+  /** Redraw the cards after a reroll / banish toggle. */
+  refreshChoice(q) {
+    if (this.seats.length > 1) this.ui.showChoices?.(this);
+    else this.ui.showChoice(q);
+  }
+
+  reroll(free = false, seat) {
+    if (seat && seat !== this.seat) return this.asSeat(seat, () => this.reroll(free, seat));
     if (!this.choice || (!free && this.rerolls <= 0) || this.choiceLocked()) return;
     if (!free) this.rerolls--;
     const q = this.choice;
     if (!free) this.log.push('reroll', { kind: q.kind, offered: q.cards.map((c) => this.log.card(c)) });
     q.cards = this.offersFor(q);
     q.banishing = false;
-    this.ui.showChoice(q);
+    this.refreshChoice(q);
   }
 
   /** Toggle banish mode: the next card clicked is banished instead of taken. */
-  toggleBanish() {
+  toggleBanish(seat) {
+    if (seat && seat !== this.seat) return this.asSeat(seat, () => this.toggleBanish(seat));
     const q = this.choice;
     if (!q || this.choiceLocked()) return;
     if (this.banishes <= 0 && !q.banishing) return;
     q.banishing = !q.banishing;
-    this.ui.showChoice(q);
+    this.refreshChoice(q);
   }
 
   /** Remove a card's ability/item from every future offer this run, then reroll for free. */
@@ -718,7 +849,8 @@ export class Run {
     return !!this.choice && performance.now() < (this.choice.lockUntil ?? 0);
   }
 
-  choose(card) {
+  choose(card, seat) {
+    if (seat && seat !== this.seat) return this.asSeat(seat, () => this.choose(card, seat));
     if (this.choiceLocked()) return;
     if (card && this.choice?.banishing) return this.banish(card);
     this.log.pick(this.choice, card);
@@ -737,6 +869,14 @@ export class Run {
     }
     sfx('select');
     this.choice = null;
+    if (this.seats.length > 1) {
+      // co-op: this hero's next card comes straight up; play resumes once every seat has picked
+      if (this.time >= (this.choiceHold ?? 0) && this.openSeatChoices()) return;
+      if (this.picking) return this.ui.showChoices?.(this);
+      this.paused = false;
+      this.ui.hideChoice();
+      return;
+    }
     this.paused = false;
     this.useSeat(this.seats[0]);
     this.ui.hideChoice();
@@ -803,8 +943,10 @@ export class Run {
       sfx('titan');
     }
     const alive = this.mobs.alive;
-    const target = Math.min(this.mobs.cap, (18 + tm * 22) * this.diff.spawn * (feds ? 1.5 : 1));
-    const rate = (1.6 + tm * 1.15) * this.diff.spawn * (feds ? 2.5 : 1);
+    // co-op: more heroes, more thugs (both the spawn rate and how many it keeps alive)
+    const co = this.seats.length > 1 ? this.coopScale().spawn : 1;
+    const target = Math.min(this.mobs.cap, (18 + tm * 22) * this.diff.spawn * (feds ? 1.5 : 1) * co);
+    const rate = (1.6 + tm * 1.15) * this.diff.spawn * (feds ? 2.5 : 1) * co;
     this.spawnAcc += dt * rate * (alive < target ? 1 : 0.1);
     const roster = this.map.roster.filter((r) => r.from <= tm);
     while (this.spawnAcc >= 1) {
@@ -872,8 +1014,11 @@ export class Run {
   // ── main loop ──────────────────────────────────────────────
   update(dt) {
     if (!this.paused && !this.ended && this.time >= (this.choiceHold ?? 0)) {
-      const cs = this.nextChoiceSeat();
-      if (cs) this.openNextChoice(cs);
+      if (this.seats.length > 1) this.openSeatChoices();
+      else {
+        const cs = this.nextChoiceSeat();
+        if (cs) this.openNextChoice(cs);
+      }
     }
     if (this.paused || this.ended) {
       this.updateCamera(0);
@@ -909,6 +1054,7 @@ export class Run {
       if (seat === home) { mv0 = mv; jump0 = jump; }
       p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, jump);
     }
+    if (this.seats.length > 1) this.updateRevives(dt);
     if (this.pet) this.asSeat(this.pet.seat, () => this.pet.update(dt));
     for (const seat of this.seats) { this.useSeat(seat); this.updateHero(dt); }
     this.useSeat(home);
@@ -922,7 +1068,7 @@ export class Run {
     this.pickups.update(dt);
     this.evac?.update(dt);
     this.fx.update(dt);
-    this.log.update();
+    for (const seat of this.seats) this.asSeat(seat, () => this.log.update());
     this.updateCamera(dt);
   }
 
@@ -992,7 +1138,11 @@ export class Run {
       }
       r.tick?.(this, dt);
       // signature move: on its own at a full meter (Auto), or on Y / F / ★ (Manual)
-      const press = this.seat === this.seats[0] && this.input.signature?.(); // input drives seat 0 for now
+      // Manual: each seat's own input (seat 0: run.input; others: seat.input, bound per controller
+      // in session 5; 'mirror' copies seat 0's press)
+      const home = this.seat === this.seats[0], src = home ? this.input : this.seat.input;
+      const press = src === 'mirror' ? this.sigPress0 : !!src?.signature?.();
+      if (home) this.sigPress0 = press;
       if (this.hero.signature && this.sigReady() && (!Save.sigManual() || press)) this.useSignature();
     }
   }
@@ -1028,6 +1178,7 @@ export class Run {
     const bonus = evac ? EVAC_BONUS : 1;
     const d = this.diff;
     const mins = this.time / 60;
+    if (this.seats.length > 1) return this.endCoop(outcome, victory, evac, bonus);
     const heroXp = Math.round((this.kills * 0.5 + mins * 25 + this.bossKills * 60 + this.titanKills * 150 + (victory ? 300 : 0)) * d.heroXp * bonus * (1 + heroXpBonus(Save.acct('hero_training'))));
     const before = Save.hero(this.hero.id).level;
     const levels = Save.addHeroXp(this.hero.id, heroXp);
@@ -1040,13 +1191,54 @@ export class Run {
     this.ui.showEnd(this.result, this);
   }
 
+  /**
+   * Co-op ending: every seat's hero gets its own hero XP, run count, gear drops and run log,
+   * written to that hero's save entry (dev-added seats: their in-memory profile, nothing
+   * written, no run log). Rep is account-wide, so it's paid once per save profile.
+   */
+  endCoop(outcome, victory, evac, bonus) {
+    const d = this.diff;
+    const mins = this.time / 60;
+    const rep = Math.round(repForRun({ minutes: mins, bossKills: this.bossKills, titanKills: this.titanKills, victory, diffIndex: this.diffIndex }) * bonus);
+    const paid = new Set();
+    const seats = this.seats.map((seat) => this.asSeat(seat, () => this.seatSave(seat, () => {
+      const id = this.hero.id;
+      const heroXp = Math.round((this.kills * 0.5 + mins * 25 + this.bossKills * 60 + this.titanKills * 150 + (victory ? 300 : 0)) * d.heroXp * bonus * (1 + heroXpBonus(Save.acct('hero_training'))));
+      const before = Save.hero(id).level;
+      const levels = Save.addHeroXp(id, heroXp);
+      Save.recordRun(id, this.kills);
+      const gear = this.gearDrops.map((piece) => ({ piece, set: piece.set }));
+      const profile = seat.profile ?? 'real';
+      const gotRep = !paid.has(profile);
+      if (gotRep) { paid.add(profile); Save.addRep(rep); }
+      // the real save keeps a run log per hero; a dev seat's is built but not stored
+      if (seat.profile) { try { seat.lastLog = this.log.build(outcome); } catch { /* dev only */ } } else this.log.save(outcome);
+      return {
+        seat: seat.index, hero: seat.hero, heroXp, levels, before, after: before + levels, gear, rep: gotRep ? rep : 0,
+        dmgBy: seat.dmgBy, overBy: seat.overBy, downs: seat.downs, revives: seat.revives, down: !!seat.player.dead, dev: !!seat.profile,
+      };
+    })));
+    const s0 = seats[0];
+    this.result = {
+      victory, outcome, evac, overtime: victory ? this.time - this.clearedAt : 0, rep: s0.rep, heroXp: s0.heroXp, levels: s0.levels, before: s0.before, after: s0.after,
+      gear: s0.gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: s0.dmgBy, overBy: s0.overBy, seats,
+    };
+    for (const s of this.seats) s.choice = null;
+    this.ui.hideChoice();
+    this.ui.showEnd(this.result, this);
+  }
+
   dispose() {
     this.combat.dispose();
     this.mobs.dispose();
     this.pickups.dispose();
     this.fx.dispose();
     this.telegraphs.dispose();
-    this.player.dispose();
+    for (const s of this.seats) {
+      s.player.dispose?.();
+      const ring = s.player.reviveRing;
+      if (ring) { this.scene.remove(ring); ring.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+    }
     this.pet?.dispose();
     this.evac?.dispose();
     this.world.dispose();
