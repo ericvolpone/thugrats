@@ -203,16 +203,26 @@ export class Pickups {
     const run = this.run, p = run.player;
     const pr = run.stats.pickup;
     const t = run.time;
+    const multi = run.seats.length > 1;
+    let got = run.seat; // who picked the last thing up (co-op: XP/gold gain, heals and chests use that hero)
     const step = (o) => {
-      const dx = p.x - o.x, dz = p.z - o.z;
+      let q = p, qr = pr;
+      if (multi) {
+        // flies to the hero that pulled it, else the nearest living one
+        got = o.seat && !o.seat.player.dead ? o.seat : run.nearestSeat(o.x, o.z);
+        q = got.player;
+        qr = got.stats.pickup;
+      }
+      const dx = q.x - o.x, dz = q.z - o.z;
       const d = Math.hypot(dx, dz);
-      if (!o.pull && d < pr) o.pull = true;
+      if (!o.pull && d < qr) o.pull = true;
       if (o.pull) {
+        if (multi) o.seat = got;
         o.sp = Math.min(40, o.sp + dt * 45);
         const k = Math.min(1, (o.sp * dt) / Math.max(0.01, d));
         o.x += dx * k;
         o.z += dz * k;
-        o.y += (p.y - o.y) * k;
+        o.y += (q.y - o.y) * k;
       }
       return d < 0.7;
     };
@@ -221,7 +231,7 @@ export class Pickups {
     for (let i = this.gems.length - 1; i >= 0; i--) {
       const g = this.gems[i];
       if (step(g)) {
-        run.addXp(g.v);
+        run.asSeat(got, () => run.addXp(g.v));
         sfx('xp', 0.04);
         this.gems[i] = this.gems[this.gems.length - 1];
         this.gems.pop();
@@ -246,7 +256,7 @@ export class Pickups {
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i];
       if (step(c)) {
-        run.addGold(c.v);
+        run.asSeat(got, () => run.addGold(c.v));
         sfx('gold', 0.06);
         this.coins[i] = this.coins[this.coins.length - 1];
         this.coins.pop();
@@ -268,7 +278,7 @@ export class Pickups {
       if (step(s)) {
         this.scene.remove(s.mesh);
         this.specials.splice(i, 1);
-        if (s.kind === 'heal') { run.heal(run.stats.maxHp * 0.3); run.fx.burst(p.x, 1, p.z, '#7dff9a', 12, 3); }
+        if (s.kind === 'heal') run.asSeat(got, () => { run.heal(run.stats.maxHp * 0.3); run.fx.burst(run.player.x, 1, run.player.z, '#7dff9a', 12, 3); });
         if (s.kind === 'magnet') { this.vacuum(); run.toast('🧲 Magnet! Everything comes to papa.'); }
         sfx('levelup', 0.2);
         continue;
@@ -287,8 +297,9 @@ export class Pickups {
       const blink = left < 10 && Math.sin(c.t * 14) > 0;
       c.mesh.visible = !blink;
       c.glow.material.opacity = left < 15 ? 0.1 : 0.18;
-      const d = Math.hypot(p.x - c.x, p.z - c.z);
-      c.near = d < 1.8;
+      c.near = null;
+      for (const st of run.seats) if (!c.near && !st.player.dead && Math.hypot(st.player.x - c.x, st.player.z - c.z) < 1.8) c.near = st;
+      if (!multi && !c.near && Math.hypot(p.x - c.x, p.z - c.z) < 1.8) c.near = run.seat;
     }
     for (let i = this.chests.length - 1; i >= 0; i--) {
       const c = this.chests[i];
@@ -299,7 +310,7 @@ export class Pickups {
         continue;
       }
       if (!c.near) continue;
-      if (run.tryOpenChest(c)) {
+      if (run.asSeat(c.near, () => run.tryOpenChest(c))) {
         this.scene.remove(c.mesh, c.label);
         this.chests.splice(i, 1);
       }
@@ -310,8 +321,9 @@ export class Pickups {
     mk.sign.userData.set(has ? `BLACK MARKET (${run.contracts})` : 'BLACK MARKET', has ? '#5dff9a' : '#c9b8e0', 'rgba(20,10,30,0.8)');
     mk.beam.material.opacity = has ? 0.13 + Math.sin(t * 3) * 0.05 : 0;
     mk.sign.position.y = 4 + Math.sin(t * 2) * 0.1;
-    if (Math.hypot(p.x - mk.x, p.z - mk.z) < 2.8 && !run.choice && !run.queue.length) {
-      if (!run.tryMarket() && t - mk.warned > 5) {
+    const buyer = run.seats.find((st) => (!multi || !st.player.dead) && Math.hypot(st.player.x - mk.x, st.player.z - mk.z) < 2.8 && !st.choice && !st.queue.length);
+    if (buyer) {
+      if (!run.asSeat(buyer, () => run.tryMarket()) && t - mk.warned > 5) {
         mk.warned = t;
         run.toast('🕶️ Black Market: kill a Crime Titan to complete a contract, then trade it here for Contraband.');
       }

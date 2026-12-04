@@ -418,7 +418,7 @@ export class Combat {
 
     // enemy shots
     run.useSeat(home);
-    const p = run.player;
+    const multi = run.seats.length > 1;
     n = 0;
     for (let i = this.eshots.length - 1; i >= 0; i--) {
       const s = this.eshots[i];
@@ -428,9 +428,16 @@ export class Combat {
       s.life -= dt;
       let dead = s.life <= 0 || run.world.solidAt(s.x, s.z, 0, s.y);
       // vertical overlap: jump over shots, but standing on a car doesn't make you safe
-      if (!dead && Math.abs(s.y - (p.y + 0.6)) < 1.1 + s.size && Math.hypot(s.x - p.x, s.z - p.z) < p.radius + s.size) {
-        run.hurtPlayer(s.dmg, s.src);
-        dead = true;
+      if (!dead) {
+        for (const st of run.seats) {
+          const p = st.player;
+          if (multi && p.dead) continue;
+          if (Math.abs(s.y - (p.y + 0.6)) < 1.1 + s.size && Math.hypot(s.x - p.x, s.z - p.z) < p.radius + s.size) {
+            run.hurtPlayer(s.dmg, s.src, st);
+            dead = true;
+            break;
+          }
+        }
       }
       if (dead) { this.eshots[i] = this.eshots[this.eshots.length - 1]; this.eshots.pop(); continue; }
       const pulse = s.size * (1 + Math.sin(run.time * 20 + i) * 0.15);

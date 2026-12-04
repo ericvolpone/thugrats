@@ -76,6 +76,7 @@ export class Pet {
     }
     if (this.target && d < 0.9) {
       this.target.pull = true;
+      if (run.seats.length > 1) this.target.seat = this.seat; // co-op: fetched for its owner
       run.fx.burst(this.target.x, 0.4, this.target.z, '#fff2c0', 3, 2, 0.3, 0.6);
       this.target = null;
     }

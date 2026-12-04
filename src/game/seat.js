@@ -43,6 +43,7 @@ export class Seat {
     this.sigUses = undefined;
     this.queue = []; // pending level-up / loot / market choices
     this.choice = null;
+    this.input = null; // co-op: seat 0 uses run.input; others an Input-like, 'mirror' or null (not a seat key)
   }
 
   /** Dev summary for thugrats.seats(). */

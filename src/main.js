@@ -135,6 +135,8 @@ window.thugrats = {
 };
 // dev: print the run's seats (co-op heroes) and which one is active
 if (import.meta.env.DEV) {
+  // co-op test: a second hero next to seat 0 (fresh profile, start ability); {mirror: true} copies seat 0's stick
+  window.thugrats.addSeat = (heroId, opts) => import('./dev/smoke.js').then((m) => m.addSeatTo(run, heroId, opts));
   window.thugrats.seats = () => {
     if (!run) return console.log('no run'), [];
     const rows = run.seats.map((s) => ({ ...s.summary(), active: s === run.seat }));

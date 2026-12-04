@@ -209,7 +209,7 @@ export class MobManager {
    */
   heroSees(m) {
     const run = this.run, p = run.player;
-    if (m._seeT > run.time) return m._see;
+    if (m._seeT > run.time && m._seeP === p) return m._see;
     const ax = p.x, ay = p.y + 1.1, az = p.z;
     const bx = m.x, by = (m.y ?? 0) + (m.height ?? 1.8) * 0.5, bz = m.z;
     const steps = Math.ceil(Math.hypot(bx - ax, by - ay, bz - az) / 0.6);
@@ -220,6 +220,7 @@ export class MobManager {
     }
     m._see = see;
     m._seeT = run.time + 0.25;
+    m._seeP = p;
     return see;
   }
 
@@ -249,12 +250,13 @@ export class MobManager {
   // ── simulation ─────────────────────────────────────────────
   update(dt) {
     const run = this.run;
-    const p = run.player;
+    const p0 = run.player; // seat 0: the flow field leads to this hero
+    const multi = run.seats.length > 1;
     const fearR = run.stats.fearRadius;
     const decoys = run.combat.decoys;
     this.rebuildGrid();
     const world = run.world;
-    this.flow.update(dt, p.x, p.z, p.grounded ? p.y : p.ground);
+    this.flow.update(dt, p0.x, p0.z, p0.grounded ? p0.y : p0.ground);
     this.hjCd -= dt;
 
     for (const m of this.list) {
@@ -275,6 +277,9 @@ export class MobManager {
       }
       m.rootT -= dt;
       m.slowT -= dt;
+      // co-op: go after the nearest living hero
+      const p = multi ? run.nearestPlayer(m.x, m.z) : p0;
+      m.tgtP = p;
       const pdist = Math.hypot(p.x - m.x, p.z - m.z) || 0.001;
       m.fear = fearR > 0 && pdist < fearR + m.radius;
       if (m.brain) m.brain.update(dt, pdist);
@@ -329,7 +334,7 @@ export class MobManager {
           if (tgt === p && m.rootT <= 0 && sp > 0.5 && dist > m.lastD - 0.4) { m.flowT = Math.max(m.flowT, 3); if (level && dy > 0) m.stuck = true; }
           m.lastD = dist;
         }
-        if (m.flowT > 0 && tgt === p) {
+        if (m.flowT > 0 && tgt === p && p === p0) {
           m.flowT -= dt;
           const f = this.flow.dir(m.x, m.z, m.y);
           if (f) { nx = f.x; nz = f.z; flowHop = f.hop; }
@@ -432,7 +437,7 @@ export class MobManager {
           if (m.windKind === 'melee') {
             // reach is measured from where the mob stands (it may have hopped up onto a car too)
             if (tgt !== p) { if (dist <= touch + (m.def.reach ?? 0.5) + 0.4) run.combat.hitDecoy(tgt); }
-            else if (Math.hypot(p.x - m.x, p.z - m.z) <= touch + (m.def.reach ?? 0.5) + 0.4 && p.y - m.y <= m.height * 0.85 + (m.def.fly ?? 0) && m.y - p.y < 1.2) run.hurtPlayer(m.dmg, m);
+            else if (Math.hypot(p.x - m.x, p.z - m.z) <= touch + (m.def.reach ?? 0.5) + 0.4 && p.y - m.y <= m.height * 0.85 + (m.def.fly ?? 0) && m.y - p.y < 1.2) run.hurtPlayer(m.dmg, m, p.seat);
           } else if (m.windKind === 'ranged') {
             this.fireRanged(m);
           }
@@ -453,7 +458,7 @@ export class MobManager {
       // leash: stragglers far behind get recycled back into the fight
       if (m.tier < 2 && pdist > 62) {
         const a = Math.atan2(p.x - m.x, p.z - m.z) + Math.PI + rand(-0.6, 0.6);
-        const [sx, sz] = run.spawnPoint(a);
+        const [sx, sz] = run.spawnPoint(a, p); // around the hero it was chasing
         m.x = sx;
         m.z = sz;
         m.spawnT = 0;
@@ -492,12 +497,16 @@ export class MobManager {
           }
         }
       }
-      const dx = m.x - p.x, dz = m.z - p.z;
-      const d = Math.hypot(dx, dz) || 0.01;
-      const min = m.radius + p.radius;
-      if (d < min && Math.abs(p.y - m.y) < m.height * 0.7) {
-        m.x = p.x + (dx / d) * min;
-        m.z = p.z + (dz / d) * min;
+      for (const st of run.seats) {
+        const p = st.player;
+        if (multi && p.dead) continue;
+        const dx = m.x - p.x, dz = m.z - p.z;
+        const d = Math.hypot(dx, dz) || 0.01;
+        const min = m.radius + p.radius;
+        if (d < min && Math.abs(p.y - m.y) < m.height * 0.7) {
+          m.x = p.x + (dx / d) * min;
+          m.z = p.z + (dz / d) * min;
+        }
       }
     }
 
@@ -519,7 +528,7 @@ export class MobManager {
    * it will land, a crouch, then a leap. Landing on the hero hurts.
    */
   startHighJump(m, ly, dist) {
-    const p = this.run.player, w = this.run.world;
+    const p = m.tgtP ?? this.run.player, w = this.run.world;
     if (this.hjLive >= HJ_LIVE || this.hjCd > 0 || m.rootT > 0 || m.brain?.busy) return;
     if (ly - m.y > HJ_MAX || dist > 10) return;
     if (w.ceilAt(m.x, m.z, m.y + 0.3) < ly + 2) return; // a deck overhead: can't jump from here
@@ -536,8 +545,7 @@ export class MobManager {
     const run = this.run;
     const tele = run.telegraphs.add('circle', { x: lx, z: lz, r, y: ly }, wind + air + 0.25, (tt) => {
       if (m.dead) return;
-      const pp = run.player;
-      if (Math.abs(pp.y - ly) < 1.4 && run.telegraphs.constructor.contains(tt, pp.x, pp.z, pp.radius * 0.5)) run.hurtPlayer(m.dmg * (boss ? 1 : 0.6), m);
+      run.hurtIn((pp) => Math.abs(pp.y - ly) < 1.4 && run.telegraphs.constructor.contains(tt, pp.x, pp.z, pp.radius * 0.5), m.dmg * (boss ? 1 : 0.6), m);
       run.fx.burst(lx, ly + 0.15, lz, '#d8d2c8', boss ? 16 : 8, boss ? 5 : 3, 0.35, 0.8);
       if (boss) run.shake(0.12);
     });
@@ -558,7 +566,7 @@ export class MobManager {
   }
 
   fireRanged(m) {
-    const p = this.run.player;
+    const p = m.tgtP ?? this.run.player;
     const r = m.def.ranged;
     const n = r.spread ?? 1;
     const base = Math.atan2(p.x - m.x, p.z - m.z);

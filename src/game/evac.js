@@ -141,7 +141,11 @@ export class Evac {
       }
     } else if (this.state === 'landed' || this.state === 'boarding') {
       this.sign.userData.set('EVAC', '#5dff9a');
-      const on = !p.dead && p.y < 1.5 && Math.hypot(p.x - this.x, p.z - this.z) < PAD_R;
+      // every living hero has to be standing on the pad (solo: just you)
+      const onPad = (q) => !q.dead && q.y < 1.5 && Math.hypot(q.x - this.x, q.z - this.z) < PAD_R;
+      const live = run.seats.filter((s) => !s.player.dead);
+      this.onPad = live.filter((s) => onPad(s.player)).length;
+      const on = run.seats.length > 1 ? live.length > 0 && this.onPad === live.length : onPad(p);
       this.board = on ? this.board + dt : Math.max(0, this.board - dt * 2);
       this.state = this.board > 0 ? 'boarding' : 'landed';
       this.fill.scale.setScalar(Math.max(0.001, this.board / BOARD_TIME));
@@ -166,13 +170,15 @@ export class Evac {
   }
 
   takeOff() {
-    const run = this.run, p = run.player;
+    const run = this.run;
     this.state = 'leaving';
     this.leftAt = this.t;
     run.evacuating = true;
-    p.root.visible = false;
-    if (p.shadow) p.shadow.visible = false;
-    if (p.pickupRing) p.pickupRing.visible = false;
+    for (const { player: p } of run.seats) {
+      p.root.visible = false;
+      if (p.shadow) p.shadow.visible = false;
+      if (p.pickupRing) p.pickupRing.visible = false;
+    }
     this.fill.visible = false;
     this.sign.visible = false;
     run.ui.banner('GOT OUT CLEAN', 'The family sends its regards');

@@ -109,3 +109,57 @@ About 140 references to `run.player` live in hero ability code, where it means "
 - The damage meter is shared and keyed by ability id. Two seats with the same hero would merge lines, so key it by seat for the per-seat meter (session 4).
 - `run.log`, `gearDrops` and `end()` are still single-hero.
 - A new seat's `player.update` gets no input yet.
+
+### Session 3: the world sees every hero (branch `claude/coop-3-e4f061`)
+**Built** (everything co-op-only is behind `run.seats.length > 1`; solo takes the same code path with the same `Math.random` order)
+- `run.js` helpers:
+  - `nearestSeat(x, z)` / `nearestPlayer(x, z)`: the nearest living hero. With one seat it returns the seat directly, with no maths.
+  - `focusSeat()`: who the director centres on. Solo, the hero. Co-op, a random living hero on each call (the only co-op-only `Math.random`).
+  - `hurtIn(inside, dmg, src)`: an area hit hurts every living hero inside it.
+  - `addSeat(hero, {input})`: a late-joining hero. It builds its loadout from the current save (callers sandbox a fresh profile), catches up on level bonuses, gets the start ability and stands next to seat 0.
+- **Thugs:** each mob chases `run.nearestPlayer` (`m.tgtP`), and its melee goes to `hurtPlayer(…, p.seat)`. High-jump landings, ranged shots and the leash respawn aim at that hero. The keep-out push covers every hero. The `heroSees` cache is per hero.
+  - The flow field still leads to seat 0, so thugs chasing another hero walk straight at them. A per-seat flow field is a later job if it matters.
+- **Bosses:** casts aim at `m.tgtP`, dashes hit any hero, and telegraphs use `hurtIn`. `deathGrenade` and the high-jump telegraph also use `hurtIn`. **Enemy shots** hit the first living hero they overlap.
+- **XP and gold:** one shared pool. `addXp` gives every seat its `levelBonus` bump, +3 HP and a level card.
+  - Pickups fly to the hero that pulled them, else the nearest one. XP and gold gain, heal and magnet use the picker's stats.
+  - Chests open for the hero standing on them (the item card goes to that seat). Any hero without a pending card can use the Black Market.
+- **Choices:** `nextChoiceSeat()` serves the seats' queues in seat order. `openNextChoice(seat)` keeps the choosing seat active while paused, so cards, reroll and banish act on that hero. `choose()` switches back to seat 0.
+  - Boss loot and chest items go to the killer or opener only.
+- **Other systems:**
+  - The pet already ran under `pet.seat`, so it follows its owner. Fetched pickups now fly to the owner.
+  - The director's spawn ring, encircling waves and chest drops centre on `focusSeat()`.
+  - Evac boards only when every living hero is on the pad, and the takeoff hides every hero.
+  - The camera follows `seats[0]`.
+  - A co-op run ends only when every hero is dead. A dead co-op hero just stays down until downed and revive arrive in session 4.
+- **Input:** `seat.input` (not a seat key) is an Input-like object, `'mirror'` (copies seat 0's stick and jump) or null (stands still).
+- **Dev:** `thugrats.addSeat(heroId, {mirror})` uses `addSeatTo` in `smoke.js`, which sandboxes a fresh profile around `run.addSeat`.
+
+**onKill decision: killer's seat only (unchanged).** `kill()` runs under the killer's seat, so its items (and `emit('kill')` links) fire.
+- Firing every seat's `onKill` on every kill would double kill-procs (heal-on-kill, every-Nth-kill counters, kill stacks) per extra hero. Each hero's build would then be balanced against the whole team's kill rate. With killer-only, kill items reward the hero who earns them, the same way `onHit` does.
+- Shared things stay shared: XP and gold are pooled, so teammates still profit from every kill.
+
+**Smoke**
+- `thugrats.smoke({coop: true})` adds `COOP_RUNS`, and `{coop: 'only'}` runs just those. The coop runs are checks only: they are never written to the baseline or compared.
+  - Lenny+Babyface, unkillable, Little Italy, 240s.
+  - Tony+Prof, mortal, The Docks, 180s.
+  - Seat 1 gets its own bot.
+- Checks: no exceptions; every seat's abilities deal damage, it levels ≥2 times and it picks cards; the unkillable seats never die; in the mortal run seat 1 takes damage; and the run ends cleanly if everyone dies.
+  - The time check allows 3%, because paused card steps use up step budget and two seats pick twice as many cards.
+- The harness now picks cards with `BUILDS[r.hero.id]` (the choosing seat's plan). It reports seat 0 at the end.
+
+**Verified**
+- `thugrats.smoke({compare: true, coop: true})`: no diffs, and the solo result JSON is **byte-identical** to `docs/coop-baseline.json` (not re-recorded).
+- Coop runs, both ok, repeating exactly after a cold reload:
+  - Lenny+Babyface, 238.9s: 951 kills, level 15. Lenny 22.5k dmg, 15 picks; Babyface 42.0k dmg, 18 picks.
+  - Tony+Prof, 179.1s: 599 kills, level 13, both alive. Tony 12.4k dmg, hurt 42; Prof 16.7k dmg, hurt 54.
+- `npx vite build` passes.
+- Live: `thugrats.play()` as Lenny, then `thugrats.addSeat('babyface', {mirror: true})`, stepped 90 sim-seconds with no errors. 209 kills, level 4, both seats picked cards and fired abilities.
+
+**Left for session 4**
+- Simultaneous picks: seats currently take turns, and while a seat picks, `run.player`/`run.stats` (and so the HUD) show that seat.
+- Downed and revive: a dead co-op hero just stays down now. Thug HP and spawn scaling by seat count.
+- Per-seat HUD plates. The damage meter is still keyed by ability id, so two copies of a hero merge.
+- `run.log`, `gearDrops` and `end()` are still seat 0 only.
+- Fear radius (`run.stats.fearRadius` in `mobs.update`) uses seat 0's stats.
+- The signature only fires for seat 0 on Manual (`input.signature`). On Manual, seat 1's meter sits full.
+- The flow field follows seat 0 only.

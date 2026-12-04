@@ -144,6 +144,64 @@ export class Run {
     this.seat = seat;
     try { return fn(); } finally { this.seat = prev; }
   }
+  /** The living hero nearest to (x, z) (co-op); solo: always the one seat, no maths, no randomness. */
+  nearestSeat(x, z) {
+    const ss = this.seats;
+    if (ss.length === 1) return ss[0];
+    let best = null, bd = Infinity;
+    for (const s of ss) {
+      const p = s.player;
+      if (p.dead) continue;
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best ?? ss[0];
+  }
+  nearestPlayer(x, z) { return this.nearestSeat(x, z).player; }
+  /** Who the director spawns around: solo the hero; co-op a random living hero (each call). */
+  focusSeat() {
+    if (this.seats.length === 1) return this.seats[0];
+    const live = this.seats.filter((s) => !s.player.dead);
+    return live.length ? pick(live) : this.seats[0];
+  }
+  /** Area hit (telegraph, grenade): hurt every living hero for whom `inside(player)` holds. */
+  hurtIn(inside, dmg, src) {
+    for (const s of this.seats) if (!s.player.dead && inside(s.player)) this.hurtPlayer(dmg, src, s);
+  }
+  /**
+   * Co-op: add a hero mid-run (dev helper / smoke runs for now). Builds its loadout from the
+   * CURRENT save profile (callers sandbox a fresh one), gives it the start ability and puts it
+   * next to seat 0. input: an Input-like {move(), jump()}, 'mirror' (copies seat 0) or null (stands still).
+   */
+  addSeat(hero, { input = null } = {}) {
+    const seat = new Seat(this.seats.length, hero);
+    seat.input = input;
+    this.seats.push(seat);
+    const p0 = this.seats[0].player;
+    this.asSeat(seat, () => {
+      this.loadout = buildLoadout(hero);
+      this.flags = { ...this.loadout.flags };
+      this.player = new Player(this, hero);
+      this.player.seat = seat;
+      const [x, z] = this.world.freeSpot(p0.x + 1.6, p0.z, 0.8);
+      Object.assign(this.player, { x, z, y: p0.ground, ground: p0.ground });
+      this.stats = computeStats(this);
+      this.player.hp = this.stats.maxHp;
+      this.rerolls = this.stats.rerolls;
+      // joining late: catch up on the levels the team already has (no cards for those)
+      const ls = hero.levelStat;
+      for (let l = 1; l < this.level; l++) {
+        Object.assign(this.levelBonus, { hp: this.levelBonus.hp + 3, dmg: this.levelBonus.dmg + 0.01, luck: this.levelBonus.luck + 1 });
+        if (ls) this.levelBonus.hero += ls.per;
+      }
+      this.stats = computeStats(this);
+      this.player.hp = this.stats.maxHp;
+      const prof = Save.hero(hero.id);
+      this.startId = (prof.asc > 0 && hero.abilities.some((a) => a.id === prof.startAbility && !a.noStart)) ? prof.startAbility : hero.start;
+      this.addAbility(hero.abilities.find((a) => a.id === this.startId));
+    });
+    return seat;
+  }
   /** Add to the hero's resource meter (Rage, Focus...). */
   gainRes(n) {
     const r = this.res;
@@ -265,8 +323,7 @@ export class Run {
   }
 
   /** A point on the spawn ring around the player in direction `a`, kept inside the arena. */
-  spawnPoint(a = rand(0, TAU)) {
-    const p = this.player;
+  spawnPoint(a = rand(0, TAU), p = this.focusSeat().player) {
     const lim = this.world.half - 3;
     for (let tries = 0; tries < 8; tries++) {
       const r = rand(27, 33);
@@ -496,8 +553,7 @@ export class Run {
   deathGrenade(m) {
     const r = m.tier === 1 ? 3.2 : 2.2, dmg = (m.dmg ?? 10) * (m.tier === 1 ? 1.4 : 1.1), x = m.x, z = m.z;
     this.telegraphs.add('circle', { x, z, r }, m.tier === 1 ? 1.3 : 1.1, (tt) => {
-      const p = this.player;
-      if (Math.abs(p.y - (tt.y ?? 0)) < 1.6 && this.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) this.hurtPlayer(dmg, null);
+      this.hurtIn((p) => Math.abs(p.y - (tt.y ?? 0)) < 1.6 && this.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6), dmg, null);
       this.fx.telegraphPop(tt);
       this.fx.explosion(x, z, r * 0.8, '#ff6a3a');
     });
@@ -533,7 +589,7 @@ export class Run {
       p.hp = 0;
       p.dead = true;
       sfx('defeat');
-      this.later(1.6, () => this.end('died'));
+      if (this.seats.every((s) => s.player.dead)) this.later(1.6, () => this.end('died'));
     }
   }
 
@@ -555,15 +611,19 @@ export class Run {
       this.xp -= this.xpNext;
       this.level++;
       this.xpNext = xpFor(this.level);
-      this.levelBonus.hp += 3;
-      this.levelBonus.dmg += 0.01;
-      this.levelBonus.luck += 1;
-      const ls = this.hero.levelStat;
-      if (ls) this.levelBonus.hero += ls.per;
-      this.player.hp += 3;
-      this.queue.push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck${ls ? `, ${ls.text}` : ''}` });
+      // one shared pool: every seat levels together, each with its own bonus and card
+      for (const seat of this.seats) {
+        const lb = seat.levelBonus;
+        lb.hp += 3;
+        lb.dmg += 0.01;
+        lb.luck += 1;
+        const ls = seat.hero.levelStat;
+        if (ls) lb.hero += ls.per;
+        seat.player.hp += 3;
+        seat.queue.push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck${ls ? `, ${ls.text}` : ''}` });
+      }
       sfx('levelup', 0.15);
-      this.fx.ring(this.player.x, this.player.z, 3, '#58c4ff', 0.5);
+      for (const seat of this.seats) this.fx.ring(seat.player.x, seat.player.z, 3, '#58c4ff', 0.5);
     }
   }
 
@@ -605,7 +665,16 @@ export class Run {
     return true;
   }
 
-  openNextChoice() {
+  /** The seat whose card is up next (co-op: seats take turns; simultaneous picks are session 4). */
+  nextChoiceSeat() {
+    if (this.seats.some((s) => s.choice)) return null;
+    return this.seats.find((s) => s.queue.length && !s.player.dead) ?? null;
+  }
+
+  openNextChoice(seat = this.nextChoiceSeat()) {
+    // the choosing seat stays active while the game is paused, so the cards, reroll and
+    // banish all act on that hero; choose() switches back to seat 0
+    this.useSeat(seat);
     const q = this.queue.shift();
     const cards = this.offersFor(q);
     this.choice = { ...q, cards, lockUntil: performance.now() + PICK_LOCK_MS };
@@ -669,6 +738,7 @@ export class Run {
     sfx('select');
     this.choice = null;
     this.paused = false;
+    this.useSeat(this.seats[0]);
     this.ui.hideChoice();
   }
 
@@ -756,7 +826,7 @@ export class Run {
       this.nextWave += 60;
       const r = roster[0];
       const n = Math.min(70, Math.round((20 + tm * 4) * this.diff.spawn));
-      const p = this.player;
+      const p = this.focusSeat().player;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU;
         const x = p.x + Math.sin(a) * 22, z = p.z + Math.cos(a) * 22;
@@ -785,7 +855,7 @@ export class Run {
     if (this.nextChest <= 0) {
       this.nextChest = rand(...this.cfg.chestEvery);
       if (this.pickups.chests.length < 4) {
-        const p = this.player;
+        const p = this.focusSeat().player;
         for (let tries = 0; tries < 10; tries++) {
           const a = rand(0, TAU), r = rand(22, 55);
           const x = clamp(p.x + Math.sin(a) * r, -this.world.half + 5, this.world.half - 5);
@@ -801,7 +871,10 @@ export class Run {
 
   // ── main loop ──────────────────────────────────────────────
   update(dt) {
-    if (!this.paused && !this.choice && this.queue.length && !this.player.dead && !this.ended && this.time >= (this.choiceHold ?? 0)) this.openNextChoice();
+    if (!this.paused && !this.ended && this.time >= (this.choiceHold ?? 0)) {
+      const cs = this.nextChoiceSeat();
+      if (cs) this.openNextChoice(cs);
+    }
     if (this.paused || this.ended) {
       this.updateCamera(0);
       return;
@@ -822,13 +895,19 @@ export class Run {
 
     // camera-relative movement: forward = away from the camera (input drives seat 0 for now)
     this.camYaw += this.input.turn(dt);
+    // other seats: their own input, 'mirror' (seat 0's stick and jump) or none (stand still)
+    let mv0 = { x: 0, y: 0 }, jump0 = false;
     for (const seat of this.seats) {
       this.useSeat(seat);
       const p = this.player;
-      const ctl = seat === home && !p.dead;
-      const mv = ctl ? this.input.move() : { x: 0, y: 0 };
+      const src = seat === home ? this.input : seat.input;
+      const ctl = !!src && !p.dead;
+      const mirror = src === 'mirror';
+      const mv = !ctl ? { x: 0, y: 0 } : mirror ? mv0 : src.move();
       const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
-      p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, ctl && this.input.jump());
+      const jump = ctl && (mirror ? jump0 : src.jump());
+      if (seat === home) { mv0 = mv; jump0 = jump; }
+      p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, jump);
     }
     if (this.pet) this.asSeat(this.pet.seat, () => this.pet.update(dt));
     for (const seat of this.seats) { this.useSeat(seat); this.updateHero(dt); }
@@ -919,7 +998,7 @@ export class Run {
   }
 
   updateCamera(dt) {
-    const p = this.player;
+    const p = this.seats[0].player; // the local seat (framing everyone: session 5)
     const k = this.camDist;
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.5);
     const s = this.shakeAmt;

@@ -25,10 +25,12 @@ export class BossBrain {
     if (this.dash) {
       const d = this.dash;
       d.left -= Math.hypot(d.vx, d.vz) * dt;
-      const p = this.run.player;
-      if (!d.hit && Math.abs(p.y - m.y) < 1.8 && Math.hypot(p.x - m.x, p.z - m.z) < m.radius + p.radius + 0.3) {
-        d.hit = true;
-        this.run.hurtPlayer(d.dmg, m);
+      for (const s of this.run.seats) {
+        const p = s.player;
+        if (!d.hit && Math.abs(p.y - m.y) < 1.8 && Math.hypot(p.x - m.x, p.z - m.z) < m.radius + p.radius + 0.3) {
+          d.hit = true;
+          this.run.hurtPlayer(d.dmg, m, s);
+        }
       }
       if (d.left <= 0) this.dash = null;
       return;
@@ -51,8 +53,7 @@ export class BossBrain {
   tele(shape, o, delay, dmg, after) {
     const run = this.run;
     const t = run.telegraphs.add(shape, o, delay, (tt) => {
-      const p = run.player;
-      if (Math.abs(p.y - (tt.y ?? 0)) < 1.6 && run.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6)) run.hurtPlayer(dmg, this.m);
+      run.hurtIn((p) => Math.abs(p.y - (tt.y ?? 0)) < 1.6 && run.telegraphs.constructor.contains(tt, p.x, p.z, p.radius * 0.6), dmg, this.m);
       run.fx.telegraphPop(tt);
       after?.(tt);
     });
@@ -61,7 +62,7 @@ export class BossBrain {
   }
 
   cast(d) {
-    const run = this.run, m = this.m, p = run.player;
+    const run = this.run, m = this.m, p = m.tgtP ?? run.player; // the hero it's chasing (mobs.js)
     const dmg = (d.dmg ?? 0) * this.dmgScale;
     const toP = Math.atan2(p.x - m.x, p.z - m.z);
     m.facing = toP;

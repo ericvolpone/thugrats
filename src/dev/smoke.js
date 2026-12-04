@@ -56,6 +56,24 @@ export const SMOKE_RUNS = [
   { hero: 'tony', map: 'little_italy', diff: 'vendetta', secs: 180, god: false, seed: 108 },
 ];
 
+/**
+ * Co-op (session 3): 2-seat runs, checked but kept out of the solo baseline. Seat 1 gets its own bot.
+ * Checks: no exceptions, every seat's abilities deal damage, every seat levels up and picks cards,
+ * and in the mortal run thugs hurt seat 1 too.
+ */
+export const COOP_RUNS = [
+  { hero: 'lenny', hero2: 'babyface', map: 'little_italy', diff: 'normal', secs: 240, god: true, seed: 201 },
+  { hero: 'tony', hero2: 'prof', map: 'the_docks', diff: 'normal', secs: 180, god: false, seed: 202 },
+];
+
+/** Add a seat to a live run with a fresh in-memory profile (no talents, gear or Rep upgrades). */
+export function addSeatTo(run, heroId, { mirror = false, input = null } = {}) {
+  const hero = heroById(heroId);
+  if (!run || !hero) throw new Error(`addSeat: ${run ? `no hero "${heroId}"` : 'no run'}`);
+  const restore = Save.sandbox(freshProfile());
+  try { return run.addSeat(hero, { input: mirror ? 'mirror' : input }); } finally { restore(); }
+}
+
 function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -158,7 +176,6 @@ const nextFrame = () => new Promise((res) => setTimeout(res, 0));
 
 async function smokeRun(spec, opts = {}) {
   const hero = heroById(spec.hero);
-  const plan = BUILDS[spec.hero];
   const seeded = mulberry32(spec.seed);
   let calls = 0;
   const trace = opts.trace ? [] : null; // debugging repeats: Math.random calls made by each step
@@ -175,18 +192,30 @@ async function smokeRun(spec, opts = {}) {
   };
   const realRandom = Math.random;
   const out = {
-    name: `${spec.hero}@${spec.map}/${spec.diff}${spec.god ? ' god' : ''}`,
+    name: `${spec.hero}${spec.hero2 ? `+${spec.hero2}` : ''}@${spec.map}/${spec.diff}${spec.god ? ' god' : ''}`,
     hero: spec.hero, map: spec.map, diff: spec.diff, god: spec.god, seed: spec.seed,
     secs: 0, died: false, ended: null, level: 1, kills: 0, gold: 0, xp: 0, bossKills: 0, titans: 0, abilities: [], dmg: {}, errors: [],
   };
   let r = null, xp = 0, picks = 0, steps = 0, diedAt = null;
+  const seatPicks = [0, 0, 0, 0], seatHurt = [0, 0, 0, 0];
   const restoreSave = Save.sandbox(freshProfile());
   silenceSfx(true);
   try {
     Math.random = rng;
     try {
       r = new Run({ hero, map: mapById(spec.map), diff: D[spec.diff], input: botInput(() => r), ui: stubUi() });
+      if (spec.hero2) addSeatTo(r, spec.hero2, { input: botInput(() => r) });
       if (spec.god) r.hurtPlayer = () => {};
+      else if (spec.hero2) {
+        // co-op: count damage taken per seat (the inner, already-switched call does the counting)
+        const hurt = r.hurtPlayer.bind(r);
+        r.hurtPlayer = (a, src, seat) => {
+          if (seat && seat !== r.seat) return hurt(a, src, seat);
+          const p = r.player, before = p.hp;
+          hurt(a, src);
+          seatHurt[r.seat.index] += Math.max(0, before - p.hp);
+        };
+      }
       // end without touching the save / run log / end screen
       r.end = (outcome = 'quit') => { if (!r.ended) { r.ended = true; out.ended = outcome; } };
       const addXp = r.addXp.bind(r);
@@ -201,7 +230,8 @@ async function smokeRun(spec, opts = {}) {
           if (r.choice) {
             r.choice.lockUntil = 0;
             r.choice.banishing = false;
-            r.choose(pickCard(r, plan));
+            seatPicks[r.seat.index]++;
+            r.choose(pickCard(r, BUILDS[r.hero.id]));
             picks++;
           }
           r.update(DT);
@@ -224,6 +254,7 @@ async function smokeRun(spec, opts = {}) {
     restoreSave();
   }
   if (r) {
+    r.useSeat(r.seats[0]); // report seat 0 (a stopped co-op run may be paused on seat 1's card)
     out.secs = Math.round(r.time * 10) / 10;
     out.died = !!r.player.dead;
     out.diedAt = diedAt == null ? null : Math.round(diedAt * 10) / 10;
@@ -236,6 +267,13 @@ async function smokeRun(spec, opts = {}) {
     out.abilities = r.abilities.map((a) => a.def.id);
     out.dmg = Object.fromEntries(Object.entries(r.dmgBy).map(([k, v]) => [k, Math.round(v)]).sort((a, b) => b[1] - a[1]));
     out.picks = picks;
+    if (spec.hero2) {
+      out.seats = r.seats.map((st) => ({
+        hero: st.hero.id, dead: !!st.player.dead, picks: seatPicks[st.index], levels: st.levelBonus.luck,
+        hurt: Math.round(seatHurt[st.index]), abilities: st.abilities.map((a) => a.def.id),
+        dmg: Math.round(st.abilities.reduce((t, a) => t + (r.dmgBy[a.def.id] ?? 0), 0)),
+      }));
+    }
     if (trace) out.trace = trace;
     if (hist) out.hist = hist;
     try { r.dispose(); } catch (e) { out.errors.push(`dispose: ${e.message}`); }
@@ -255,6 +293,20 @@ function checks(spec, o) {
   if (dealt < 2) f.push(`only ${dealt} damage source(s)`);
   if (spec.long && !(o.titans > 0)) f.push('no Crime Titan spawned');
   if (spec.god && o.died) f.push('unkillable hero died');
+  if (spec.hero2) {
+    // co-op: the run ends only when every hero is down
+    for (const st of o.seats ?? []) {
+      if (!(st.dmg > 0)) f.push(`seat ${st.hero}: abilities dealt no damage`);
+      if (!(st.levels >= 2)) f.push(`seat ${st.hero}: levelled ${st.levels} times`);
+      if (!(st.picks > 0)) f.push(`seat ${st.hero}: picked no cards`);
+      if (spec.god && st.dead) f.push(`seat ${st.hero}: unkillable hero died`);
+    }
+    if (!spec.god && !(o.seats?.[1]?.hurt > 0)) f.push('thugs never hurt seat 1');
+    if (o.seats?.every((st) => st.dead) && o.ended !== 'died') f.push('everyone died but the run never ended');
+    // paused card steps count toward the step budget, and two seats pick twice as many cards
+    if (!o.seats?.every((st) => st.dead) && o.secs < spec.secs * 0.97) f.push(`stopped early at ${o.secs}s`);
+    return f;
+  }
   if (o.died && o.ended !== 'died') f.push('died but the run never ended');
   if (!o.died && o.secs < spec.secs - 1) f.push(`stopped early at ${o.secs}s`);
   return f;
@@ -284,24 +336,26 @@ export function compareRuns(results, base = BASELINE) {
 export async function smoke(opts = {}) {
   const started = performance.now();
   warmCaches();
-  const set = SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
-  const results = [];
-  for (const spec of set) {
+  // coop: true adds the 2-seat runs, coop: 'only' runs just those
+  const set = opts.coop === 'only' ? [] : SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
+  const results = [], coop = [];
+  for (const spec of [...set, ...(opts.coop ? COOP_RUNS : [])]) {
     const o = await smokeRun(spec, opts);
-    results.push(o);
+    (spec.hero2 ? coop : results).push(o);
     console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'}`);
   }
+  if (coop.length) console.table(coop.flatMap((o) => o.seats.map((st) => ({ run: o.name, secs: o.secs, ...st, abilities: st.abilities.join(' '), ok: o.fails.length ? '✗' : '✓' }))));
   const rows = results.map((o) => ({
     run: o.name, secs: o.secs, died: o.died ? `@${o.diedAt}` : '', lvl: o.level, kills: o.kills, gold: o.gold, xp: o.xp,
     bosses: o.bossKills, titans: o.titans, abil: o.abilities.length, dmgLines: Object.keys(o.dmg).length,
     top: Object.entries(o.dmg).slice(0, 2).map(([k, v]) => `${k} ${v}`).join(', '), ok: o.fails.length ? '✗' : '✓',
   }));
   console.table(rows);
-  const fails = results.flatMap((o) => o.fails.map((f) => `${o.name}: ${f}`));
+  const fails = [...results, ...coop].flatMap((o) => o.fails.map((f) => `${o.name}: ${f}`));
   if (fails.length) console.error(`[smoke] ${fails.length} check(s) FAILED\n${fails.join('\n')}`);
   else console.log('[smoke] all checks passed');
   let diffs = null;
-  if (opts.compare) {
+  if (opts.compare && results.length) {
     diffs = compareRuns(results);
     if (diffs.length) console.warn(`[smoke] ${diffs.length} difference(s) from the baseline\n${diffs.join('\n')}`);
     else console.log('[smoke] matches the baseline (within 10%)');
@@ -321,7 +375,7 @@ export async function smoke(opts = {}) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  const report = { ok: fails.length === 0 && !(diffs?.length), fails, diffs, rows, results, json, secs };
+  const report = { ok: fails.length === 0 && !(diffs?.length), fails, diffs, rows, results, coop, json, secs };
   window.__smoke = report;
   return report;
 }
