@@ -132,25 +132,53 @@ document.getElementById('loading').remove();
 fadeTo(0);
 
 let prev = performance.now();
+let lastLoop = prev; // when the animation loop last ran
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - prev) / 1000);
   prev = now;
+  lastLoop = now;
   frame(dt);
 });
 
+// Online runs keep going when the browser stops the animation loop (a hidden tab, a minimised window), which
+// would freeze the host's game for everyone and stop a guest's input and acks. During an online run a worker's
+// timer (not throttled like the page's) checks ~30 times a second; if the loop has stalled it steps the game
+// without drawing. Solo and couch co-op never start it.
+const online = () => active === 'run' && run && (run.net || run.puppet);
+let bgTicker = null;
+function syncBackground() {
+  if (online()) {
+    if (bgTicker) return;
+    bgTicker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33);'], { type: 'text/javascript' })));
+    bgTicker.onmessage = () => {
+      if (!online()) return syncBackground();
+      const now = performance.now();
+      if (now - lastLoop < 150) return; // the animation loop is running: it does the stepping
+      let left = Math.min(0.25, (now - prev) / 1000); // catch up a late tick, but never a huge jump
+      prev = now;
+      while (left > 1e-4) { const dt = Math.min(0.05, left); frame(dt, false); left -= dt; }
+    };
+  } else if (bgTicker) {
+    bgTicker.terminate();
+    bgTicker = null;
+  }
+}
+document.addEventListener('visibilitychange', syncBackground);
+setInterval(syncBackground, 1000); // starts / stops with online runs (also one that starts in a hidden tab)
+
 /** One frame of the game (the animation loop; thugrats.step() runs it by hand in a throttled background tab). */
-function frame(dt) {
+function frame(dt, draw = true) {
   if (run) for (const s of run.seats) s.input?.poll?.(); // co-op seats' pads / keys, once per frame
   padNav.update(dt, active === 'run');
   if (active === 'run' && run) {
     run.update(busy ? 0 : dt);
     run.net?.tick(busy ? 0 : dt); // online host: snapshots + events to the guests
     hud.update(dt);
-    renderer.render(run.scene, run.camera);
+    if (draw) renderer.render(run.scene, run.camera);
   } else {
     home.update(dt);
-    renderer.render(home.scene, home.camera);
+    if (draw) renderer.render(home.scene, home.camera);
   }
   input.endFrame();
 }
