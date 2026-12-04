@@ -18,6 +18,7 @@ import { RunLog } from './runlog.js';
 import { setSeeThrough } from './seeThrough.js';
 import { Evac, EVAC_BONUS } from './evac.js';
 import { sfx } from '../audio.js';
+import { Seat, seatAccessors } from './seat.js';
 import { rand, TAU, pick, weighted, clamp } from '../util.js';
 
 /** XP needed to go from in-run level L to L+1. */
@@ -35,7 +36,9 @@ const PICK_LOCK_MS = 1000;
 
 export class Run {
   constructor({ hero, map, diff, input, ui }) {
-    this.hero = hero;
+    // seats: one per hero (co-op). The active seat's fields read as the run's own (seat.js).
+    this.seats = [new Seat(0, hero)];
+    this.seat = this.seats[0];
     this.map = map;
     this.diffIndex = diff;
     this.diff = DIFFICULTIES[diff];
@@ -70,33 +73,18 @@ export class Run {
     this.titanKills = 0;
     this.chestsOpened = 0;
     this.contracts = 0; // completed Crime Titan contracts, spent at the Black Market
-    this.levelBonus = { hp: 0, dmg: 0, luck: 0, hero: 0 }; // hero: the hero's own levelStat, summed
-    this.banished = new Set(); // ability / item ids never offered again this run
-    this.banishes = 3; // shared between abilities and items
-    this.maxed = new Set(); // items retired for free once more of them would do nothing
-    this.buffs = {};
-    this.items = { ring: [], title: [], rep: [], stash: [] };
-    this.abilItems = []; // held items that change ability stats (some Titles, Contraband)
-    this.runLinks = { hit: [], crit: [], kill: [], fire: [], explode: [], hurt: [] }; // Contraband twists
-    this.abilities = [];
     this.timers = [];
-    this.queue = [];
-    this.choice = null;
     this.paused = false;
     this.ended = false;
     this.result = null;
     this.dmgBy = {};
     this.overBy = {}; // overkill: damage past what the thug had left (part of dmgBy)
     this.fedsArrived = false;
-    this.leech = 0;
     this.clearedAt = null; // run time the final Crime Titan died
     this.evac = null; // the chopper, once the map is cleared
     this.evacuating = false;
     this.log = new RunLog(this); // playtest recorder (runlog.js)
     this.gearDrops = []; // pieces dropped by Crime Titans this run
-    this.counters = {}; // per-run counters for talents / set bonuses (every Nth shot...)
-    // hero resource (Rage, Focus...): hero.resource = {id, name, icon, color, max, start?, decay?, decayDelay?, tick?(run, dt)}
-    this.res = hero.resource ? { ...hero.resource, value: hero.resource.start ?? 0, idle: 0 } : null;
     this.procDepth = 0;
 
     this.loadout = buildLoadout(hero);
@@ -106,13 +94,14 @@ export class Run {
     this.fx = new FX(this);
     this.telegraphs = new Telegraphs(this.scene);
     this.player = new Player(this, hero);
+    this.player.seat = this.seat;
     // telegraphs sit on the floor at the hero's level (a deck, a roof) unless told otherwise
     this.telegraphs.floorAt = (x, z) => this.world.levelAt(x, z, (this.player.grounded ? this.player.y : this.player.ground) + 0.5);
     this.mobs = new MobManager(this);
     this.mobs.prepare(map.roster.map((r) => r.mob));
     this.combat = new Combat(this);
     this.pickups = new Pickups(this);
-    this.pet = Save.acct('pet') ? new Pet(this) : null;
+    this.pet = Save.acct('pet') ? new Pet(this) : null; // follows (and fights for) seat 0
     this.stats = computeStats(this);
     this.player.hp = this.stats.maxHp;
     this.gold = this.stats.startGold;
@@ -141,7 +130,20 @@ export class Run {
   allItems() { return [...this.items.ring, ...this.items.title, ...this.items.rep, ...this.items.stash]; }
   findItem(id) { return this.allItems().find((i) => i.def.id === id); }
   abilityById(id) { return this.abilities.find((a) => a.def.id === id); }
-  later(t, fn) { this.timers.push({ t, fn }); }
+  later(t, fn) { this.timers.push({ t, fn, seat: this.seat }); }
+  /** Make `seat` the active one (run.player, run.stats... now mean that hero). Returns the previous seat. */
+  useSeat(seat) {
+    const prev = this.seat;
+    if (seat) this.seat = seat;
+    return prev;
+  }
+  /** Run fn with `seat` active, then switch back. A missing seat keeps the active one. */
+  asSeat(seat, fn) {
+    if (!seat || seat === this.seat) return fn();
+    const prev = this.seat;
+    this.seat = seat;
+    try { return fn(); } finally { this.seat = prev; }
+  }
   /** Add to the hero's resource meter (Rage, Focus...). */
   gainRes(n) {
     const r = this.res;
@@ -377,6 +379,7 @@ export class Run {
   ignite(m, total, dur) {
     m.burnDps = Math.max(m.burnDps * (m.burnT > 0 ? 1 : 0), (total / dur) * (1 + this.stats.burnDmg));
     m.burnT = Math.max(m.burnT, dur);
+    m.burnSeat = this.seat; // burn / poison ticks credit (and use the stats of) whoever lit it last
   }
 
   explode(x, z, r, dmg, ability, o = {}) {
@@ -500,7 +503,8 @@ export class Run {
     });
   }
 
-  hurtPlayer(amount, src) {
+  hurtPlayer(amount, src, seat) {
+    if (seat && seat !== this.seat) return this.asSeat(seat, () => this.hurtPlayer(amount, src));
     const p = this.player;
     if (p.dead || this.ended || this.evacuating) return;
     if (Math.random() < this.stats.dodge) {
@@ -803,6 +807,48 @@ export class Run {
       return;
     }
     this.time += dt;
+    const home = this.seats[0];
+    for (const seat of this.seats) { this.useSeat(seat); this.updateVitals(dt); }
+    this.useSeat(home);
+
+    for (let i = this.timers.length - 1; i >= 0; i--) {
+      const t = this.timers[i];
+      t.t -= dt;
+      if (t.t <= 0) {
+        this.timers.splice(i, 1);
+        this.asSeat(t.seat, t.fn);
+      }
+    }
+
+    // camera-relative movement: forward = away from the camera (input drives seat 0 for now)
+    this.camYaw += this.input.turn(dt);
+    for (const seat of this.seats) {
+      this.useSeat(seat);
+      const p = this.player;
+      const ctl = seat === home && !p.dead;
+      const mv = ctl ? this.input.move() : { x: 0, y: 0 };
+      const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
+      p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, ctl && this.input.jump());
+    }
+    if (this.pet) this.asSeat(this.pet.seat, () => this.pet.update(dt));
+    for (const seat of this.seats) { this.useSeat(seat); this.updateHero(dt); }
+    this.useSeat(home);
+
+    this.updateDirector(dt);
+    this.updateTitans(dt);
+    this.mobs.update(dt);
+    this.combat.update(dt);
+    this.useSeat(home);
+    this.telegraphs.update(dt);
+    this.pickups.update(dt);
+    this.evac?.update(dt);
+    this.fx.update(dt);
+    this.log.update();
+    this.updateCamera(dt);
+  }
+
+  /** Active seat: recompute stats, then regen + lifesteal payout. */
+  updateVitals(dt) {
     this.stats = computeStats(this);
     const p = this.player;
     if (!p.dead) {
@@ -815,23 +861,11 @@ export class Run {
         if (over > 0) p.shield = Math.max(p.shield, Math.min(s.maxHp * 0.25, p.shield + over * 0.5));
       }
     }
+  }
 
-    for (let i = this.timers.length - 1; i >= 0; i--) {
-      const t = this.timers[i];
-      t.t -= dt;
-      if (t.t <= 0) {
-        this.timers.splice(i, 1);
-        t.fn();
-      }
-    }
-
-    // camera-relative movement: forward = away from the camera
-    this.camYaw += this.input.turn(dt);
-    const mv = p.dead ? { x: 0, y: 0 } : this.input.move();
-    const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
-    p.update(dt, { x: mv.x * cy - mv.y * sy, z: -mv.x * sy - mv.y * cy }, !p.dead && this.input.jump());
-    this.pet?.update(dt);
-
+  /** Active seat: buffs, abilities, item ticks, resource meter and signature. */
+  updateHero(dt) {
+    const p = this.player;
     // buffs
     // buffs: {t, max, fx?, stats?(s, b), rate?, src?} — see computeStats
     for (const id in this.buffs) {
@@ -879,20 +913,9 @@ export class Run {
       }
       r.tick?.(this, dt);
       // signature move: on its own at a full meter (Auto), or on Y / F / ★ (Manual)
-      const press = this.input.signature?.();
+      const press = this.seat === this.seats[0] && this.input.signature?.(); // input drives seat 0 for now
       if (this.hero.signature && this.sigReady() && (!Save.sigManual() || press)) this.useSignature();
     }
-
-    this.updateDirector(dt);
-    this.updateTitans(dt);
-    this.mobs.update(dt);
-    this.combat.update(dt);
-    this.telegraphs.update(dt);
-    this.pickups.update(dt);
-    this.evac?.update(dt);
-    this.fx.update(dt);
-    this.log.update();
-    this.updateCamera(dt);
   }
 
   updateCamera(dt) {
@@ -950,3 +973,4 @@ export class Run {
     this.world.dispose();
   }
 }
+seatAccessors(Run);

@@ -269,7 +269,7 @@ export class MobManager {
         m.burnTick -= dt;
         if (m.burnTick <= 0) {
           m.burnTick = 0.5;
-          run.hit(m, m.burnDps * 0.5, null, { isBurn: true, noCrit: true, color: '#ff8a3d' });
+          run.asSeat(m.burnSeat, () => run.hit(m, m.burnDps * 0.5, null, { isBurn: true, noCrit: true, color: '#ff8a3d' }));
           if (m.dead) continue;
         }
       }

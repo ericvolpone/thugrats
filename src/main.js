@@ -133,3 +133,12 @@ window.thugrats = {
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId) => transition(() => startRun(hero, mapId, diff)),
 };
+// dev: print the run's seats (co-op heroes) and which one is active
+if (import.meta.env.DEV) {
+  window.thugrats.seats = () => {
+    if (!run) return console.log('no run'), [];
+    const rows = run.seats.map((s) => ({ ...s.summary(), active: s === run.seat }));
+    console.table(rows);
+    return run.seats;
+  };
+}

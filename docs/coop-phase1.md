@@ -78,3 +78,34 @@ About 140 references to `run.player` live in hero ability code, where it means "
 - The seeded `Math.random` is swapped in only while a chunk of steps runs (600 steps), then restored before yielding to the browser. That way the hideout's own frame loop never takes seeded numbers.
 
 **Baseline (docs/coop-baseline.json)**: all checks pass. The mortal runs die at roughly 50–215s, because a fresh level-1 profile has no talents or gear; they die cleanly. The Vendetta run dies at 51s.
+
+### Session 2: one-seat refactor (branch `claude/coop-2-235522`)
+**Built**
+- `src/game/seat.js`: `Seat` plus `SEAT_KEYS`. `seatAccessors(Run)` turns every seat key into a getter/setter on `Run.prototype` that reads and writes `run.seat[k]`. So `run.player`, `run.stats = computeStats(run)` and the rest go to the active seat, and the ~140 `run.player` uses in hero code stay as they are.
+- `run.seats = [seat0]`, `run.seat` is the active seat. `run.useSeat(seat)` switches and returns the previous seat; a missing seat is a no-op. `run.asSeat(seat, fn)` runs `fn` under that seat and switches back.
+- Dev only: `thugrats.seats()` prints a table (hero, HP, position, abilities, items, resource, queue, active).
+
+**Lives on a seat:** `hero`, `player` (with `player.seat` set), `abilities`, `items`, `abilItems`, `stats`, `loadout`, `flags`, `res`, `counters`, `buffs`, `leech`, `levelBonus`, `startId`, `rerolls`, `maxed`, `banished`, `banishes`, `runLinks` (contraband twists), `aliases` (procAlias cache), `sigLock`, `sigUses`, `queue`, `choice`.
+
+**Stays on the run (shared):** world, scene, camera, mobs, combat lists, pickups, telegraphs, fx, timers, `time`, `level`/`xp`/`xpNext`, `gold`/`goldTotal`, kills, boss and titan counts, `contracts`, chests, the damage meter (`dmgBy`/`overBy`, keyed by ability id as before), `procDepth` (proc recursion guard), `paused`/`choiceHold`, `log` (RunLog), `gearDrops`, `pet` (it remembers its owner in `pet.seat`), the director and titans.
+
+**Update loop** (`run.update`): `updateVitals` runs per seat (stats, regen, leech). Then timers. Then per-seat `player.update`; input drives seat 0 only, and other seats stand still. Then the pet runs under `pet.seat`. Then per-seat `updateHero` (buffs, abilities, item `tick`, resource meter, signature; the signature key counts for seat 0 only). Everything after that (director, titans, mobs, combat, pickups, camera) runs with seat 0 active, so camera and spawning still follow seat 0.
+
+**Capture points** (each records `seat: run.seat` when created and switches back to it before it acts):
+- `run.later` timers.
+- Combat: bullets, lobs, zones, traps, cars, orbits and auras, shadows, decoys, marks, goons. `Combat.update` calls `run.useSeat(x.seat)` per entry. Orbits and goons now read their owner's `run.player` inside the loop. Enemy shots switch back to the home seat first.
+- Burn/poison: `run.ignite` sets `m.burnSeat`, and `mobs.js` ticks the burn under `asSeat(m.burnSeat)`, so whoever lit it last owns it.
+- Pet: `pet.seat`.
+- `hurtPlayer(amount, src, seat?)` takes an optional victim seat and switches to it.
+- Procs and links (`emit`, `runLinks`, contraband twist closures, `procAlias`), item hooks (`onHit`/`onKill`/`tick`/`stats`) and anything they spawn read the active seat. That seat is correct because every caller is a seat-captured thing above, or the per-seat loop.
+
+**Verified:** `thugrats.smoke({compare: true})` gives ok, no fails, no diffs. The result JSON is byte-identical to `docs/coop-baseline.json`, which was not re-recorded. `npx vite build` passes. A live Ghost run on Little Italy, stepped 92 sim-seconds, had no errors (222 kills, level 6, 4 abilities dealing damage).
+
+**Left for session 3**
+- Mobs, bosses, telegraph hits (`deathGrenade`) and enemy shots still hit `run.player` = seat 0. Pass the victim seat to `hurtPlayer`.
+- The director's spawn ring, chest drops, pickups/magnet, evac and camera all use seat 0.
+- `openNextChoice` only looks at seat 0's queue. `addXp` pushes level cards to the active seat's queue and raises the active seat's `levelBonus`. When XP is shared, every seat needs its level bonus and a card.
+- Item `onKill` hooks fire only for the killer's seat. Decide whether teammates' items (e.g. heal on kill) should see every kill.
+- The damage meter is shared and keyed by ability id. Two seats with the same hero would merge lines, so key it by seat for the per-seat meter (session 4).
+- `run.log`, `gearDrops` and `end()` are still single-hero.
+- A new seat's `player.update` gets no input yet.

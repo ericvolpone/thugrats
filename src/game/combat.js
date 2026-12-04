@@ -156,7 +156,7 @@ export class Combat {
     this.bullets.push({
       x: o.x, z: o.z, y, vy, vx: s * speed, vz: c * speed, angle: o.angle, left: range,
       dmg: o.dmg, pierce: o.pierce ?? 0, bounce: o.bounce ?? 0, size: o.size ?? 1, color: o.color ?? '#ffe38a',
-      ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed, onHit: o.onHit,
+      ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed, onHit: o.onHit, seat: this.run.seat,
     });
     this.run.fx.muzzle(o.x, y, o.z);
   }
@@ -196,7 +196,7 @@ export class Combat {
   lob(o) {
     const p = this.run.player;
     if (this.lobs.length >= MAX_L) return o.onLand(o.tx, o.tz);
-    this.lobs.push({ x0: o.x ?? p.x, z0: o.z ?? p.z, tx: o.tx, tz: o.tz, t: 0, dur: o.dur ?? 0.7, kind: o.kind, onLand: o.onLand, small: o.small, h: o.h ?? (o.small ? 1.5 : 3.2), color: o.color });
+    this.lobs.push({ x0: o.x ?? p.x, z0: o.z ?? p.z, tx: o.tx, tz: o.tz, t: 0, dur: o.dur ?? 0.7, kind: o.kind, onLand: o.onLand, small: o.small, h: o.h ?? (o.small ? 1.5 : 3.2), color: o.color, seat: this.run.seat });
   }
 
   zone(o) {
@@ -208,7 +208,7 @@ export class Combat {
     mesh.scale.setScalar(o.r);
     mesh.renderOrder = 1;
     this.scene.add(mesh);
-    this.zones.push({ ...o, t: 0, tick: 0, mesh });
+    this.zones.push({ ...o, t: 0, tick: 0, mesh, seat: this.run.seat });
   }
 
   trap(o) {
@@ -217,7 +217,7 @@ export class Combat {
     g.position.set(o.x, 0, o.z);
     g.rotation.y = rand(0, TAU);
     this.scene.add(g);
-    this.traps.push({ ...o, mesh: g, arm: 0.6, t: 0 });
+    this.traps.push({ ...o, mesh: g, arm: 0.6, t: 0, seat: this.run.seat });
   }
 
   car(o) {
@@ -228,12 +228,12 @@ export class Combat {
     mesh.position.set(x0, 0, z0);
     mesh.rotation.y = o.angle;
     this.scene.add(mesh);
-    this.cars.push({ ...o, mesh, x: x0, z: z0, vx: s * 42, vz: c * 42, left: len * 2, hit: new Set() });
+    this.cars.push({ ...o, mesh, x: x0, z: z0, vx: s * 42, vz: c * 42, left: len * 2, hit: new Set(), seat: this.run.seat });
     sfx('car', 0.2);
   }
 
   orbit(o) {
-    this.orbits.push({ ...o, t: 0, angle: rand(0, TAU), hitT: new Map() });
+    this.orbits.push({ ...o, t: 0, angle: rand(0, TAU), hitT: new Map(), seat: this.run.seat });
   }
 
   /**
@@ -250,7 +250,7 @@ export class Combat {
     }
     model.root.visible = true;
     this.scene.add(model.root);
-    this.shadows.push({ model, x0: x, z0: z, angle, len, dur, t: 0, onStep, color: color ?? '#8a5ac8' });
+    this.shadows.push({ model, x0: x, z0: z, angle, len, dur, t: 0, onStep, color: color ?? '#8a5ac8', seat: this.run.seat });
   }
 
   /**
@@ -284,7 +284,7 @@ export class Combat {
     d.ring.position.set(x, 0.06, z);
     d.ring.scale.setScalar(lure);
     this.scene.add(d.g, d.ring);
-    Object.assign(d, { x, z, life, lure, ability, onEnd, t: 0, hitT: 0, radius: 0.5 });
+    Object.assign(d, { x, z, life, lure, ability, onEnd, t: 0, hitT: 0, radius: 0.5, seat: this.run.seat });
     this.decoys.push(d);
     return d;
   }
@@ -319,7 +319,7 @@ export class Combat {
   aura(a) {
     let o = this.orbits.find((q) => q.ability === a);
     if (!o) {
-      o = { ...a.def.aura, ability: a, life: Infinity, aura: true, t: 0, angle: rand(0, TAU), hitT: new Map() };
+      o = { ...a.def.aura, ability: a, life: Infinity, aura: true, t: 0, angle: rand(0, TAU), hitT: new Map(), seat: this.run.seat };
       this.orbits.push(o);
     }
     o.count = a.stat('count');
@@ -333,14 +333,14 @@ export class Combat {
     cross2.rotation.z = Math.PI / 2;
     mesh.add(cross, cross2);
     this.scene.add(mesh);
-    this.marks.push({ mob, t: delay, cb, mesh });
+    this.marks.push({ mob, t: delay, cb, mesh, seat: this.run.seat });
   }
 
   spawnGoon(o) {
     const model = createHeroModel(o.model ?? 'goon');
     const p = this.run.player;
     const a = rand(0, TAU);
-    const g = { ...o, model, x: p.x + Math.sin(a) * 2, z: p.z + Math.cos(a) * 2, facing: 0, atkT: 0, swing: 0, target: null };
+    const g = { ...o, model, x: p.x + Math.sin(a) * 2, z: p.z + Math.cos(a) * 2, facing: 0, atkT: 0, swing: 0, target: null, seat: this.run.seat };
     model.root.scale.setScalar(o.permanent ? 1.05 : 0.95);
     model.root.position.set(g.x, 0, g.z);
     this.scene.add(model.root);
@@ -353,11 +353,13 @@ export class Combat {
   update(dt) {
     const run = this.run;
     const mobs = run.mobs;
+    const home = run.seat; // bullets, zones, orbits... switch to their owner's seat; enemy things use this one
 
     // player bullets
     let n = 0;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      run.useSeat(b.seat);
       // fast bullets move in sub-steps so they can't tunnel through small mobs
       const subs = Math.max(1, Math.ceil((b.speed * dt) / 0.7));
       let dead = false;
@@ -415,6 +417,7 @@ export class Combat {
     this.bMesh.instanceColor.needsUpdate = true;
 
     // enemy shots
+    run.useSeat(home);
     const p = run.player;
     n = 0;
     for (let i = this.eshots.length - 1; i >= 0; i--) {
@@ -444,6 +447,7 @@ export class Combat {
     n = 0;
     for (let i = this.lobs.length - 1; i >= 0; i--) {
       const l = this.lobs[i];
+      run.useSeat(l.seat);
       l.t += dt;
       const k = Math.min(1, l.t / l.dur);
       const x = l.x0 + (l.tx - l.x0) * k, z = l.z0 + (l.tz - l.z0) * k;
@@ -469,6 +473,7 @@ export class Combat {
     // zones
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const zn = this.zones[i];
+      run.useSeat(zn.seat);
       zn.t += dt;
       const fade = Math.min(1, (zn.life - zn.t) / 0.4);
       const look = ZONE_LOOK[zn.kind];
@@ -518,6 +523,7 @@ export class Combat {
     // traps
     for (let i = this.traps.length - 1; i >= 0; i--) {
       const t = this.traps[i];
+      run.useSeat(t.seat);
       if (!t) continue; // a trigger (chain reactions) can remove other traps mid-loop
       t.t += dt;
       t.arm -= dt;
@@ -534,6 +540,7 @@ export class Combat {
     // cars
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
+      run.useSeat(c.seat);
       c.x += c.vx * dt;
       c.z += c.vz * dt;
       c.left -= Math.hypot(c.vx, c.vz) * dt;
@@ -562,6 +569,8 @@ export class Combat {
     const used = {};
     for (let i = this.orbits.length - 1; i >= 0; i--) {
       const o = this.orbits[i];
+      run.useSeat(o.seat);
+      const p = run.player; // an orbit circles its owner
       o.t += dt;
       o.angle += dt * 3.6;
       if (o.t >= o.life) { this.removeOrbitDisc(o); this.orbits.splice(i, 1); continue; }
@@ -618,6 +627,7 @@ export class Combat {
     // cardboard decoys
     for (let i = this.decoys.length - 1; i >= 0; i--) {
       const d = this.decoys[i];
+      run.useSeat(d.seat);
       d.t += dt;
       d.hitT = Math.max(0, d.hitT - dt);
       d.g.rotation.z = d.hitT > 0 ? Math.sin(d.t * 50) * 0.12 : 0;
@@ -633,6 +643,7 @@ export class Combat {
     // hit-contract marks
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const mk = this.marks[i];
+      run.useSeat(mk.seat);
       mk.t -= dt;
       const m = mk.mob;
       mk.mesh.position.set(m.x, m.height + 0.8, m.z);
@@ -649,9 +660,11 @@ export class Combat {
   }
 
   updateGoons(dt) {
-    const run = this.run, p = run.player;
+    const run = this.run;
     for (let i = this.goons.length - 1; i >= 0; i--) {
       const g = this.goons[i];
+      run.useSeat(g.seat);
+      const p = run.player; // goons follow their owner
       if (!g.permanent) {
         g.life -= dt;
         if (g.life <= 0) {
@@ -697,6 +710,7 @@ export class Combat {
     // shadow dashes: run out, linger a moment, fade
     for (let i = this.shadows.length - 1; i >= 0; i--) {
       const sh = this.shadows[i];
+      run.useSeat(sh.seat);
       sh.t += dt;
       const k = Math.min(1, sh.t / sh.dur);
       const e = 1 - (1 - k) * (1 - k);

@@ -11,6 +11,7 @@ import { Save } from '../save.js';
 export class Pet {
   constructor(run) {
     this.run = run;
+    this.seat = run.seat; // the hero it follows and collects for
     this.range = petRange(Save.acct('pet_range'));
     this.speed = petSpeed(Save.acct('pet_speed'));
     this.mesh = new THREE.Mesh(mobGeometry('pet_bulldog'), MATS.flat);
