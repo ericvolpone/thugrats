@@ -200,6 +200,33 @@ window.thugrats = {
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac
   touch: IS_TOUCH,
   step: (secs = 1, dt = 1 / 60) => { for (let i = Math.round(secs / dt); i > 0; i--) frame(dt); return run?.time ?? null; }, // dev: run frames by hand (hidden tabs throttle the loop)
+  // AOE look picker: a run with every ground zone laid out around you and buttons to switch styles live
+  aoe: async (mapId = 'little_italy') => {
+    const { ZONE_STYLES, setZoneStyle, ZU } = await import('./game/zoneStyle.js');
+    if (!run) { window.thugrats.play(mapId); await new Promise((r) => setTimeout(r, 1500)); }
+    if (!run) return 'no run';
+    run.hurtPlayer = () => {};
+    const p = run.player, kinds = ['fire', 'gas', 'slime', 'cement', 'smoke', 'void', 'ice', 'glass'];
+    kinds.forEach((kind, i) => {
+      const a = (i / kinds.length) * Math.PI * 2;
+      run.combat.zone({ x: p.x + Math.sin(a) * 7, z: p.z + Math.cos(a) * 7, r: kind === 'void' ? 3.2 : 2.6, kind, life: 1e9, dps: kind === 'fire' ? 1 : 0 });
+    });
+    document.getElementById('aoe-pick')?.remove();
+    const box = document.createElement('div');
+    box.id = 'aoe-pick';
+    box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;gap:6px;background:#000a;padding:8px;border-radius:10px;font:600 14px system-ui';
+    const paint = () => [...box.children].forEach((b, j) => { b.style.background = j === ZU.uStyle.value ? '#ffd23f' : '#333'; b.style.color = j === ZU.uStyle.value ? '#000' : '#fff'; });
+    ZONE_STYLES.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.textContent = `${i + 1}. ${name}`;
+      b.style.cssText = 'border:0;border-radius:6px;padding:6px 10px;cursor:pointer';
+      b.onclick = () => { setZoneStyle(i); paint(); };
+      box.append(b);
+    });
+    document.body.append(box);
+    paint();
+    return ZONE_STYLES;
+  },
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
   // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)

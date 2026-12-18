@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { propGeometry, MATS, createHeroModel } from '../assets/models.js';
 import { zoneTexture, ZONE_LOOK } from './zoneTex.js';
+import { styleZoneMaterial, ZU } from './zoneStyle.js';
 import { rand, TAU, paint, C } from '../util.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sfx } from '../audio.js';
@@ -205,7 +206,7 @@ export class Combat {
   zone(o) {
     const color = o.color ?? ZONE_COLORS[o.kind] ?? '#888';
     const map = zoneTexture(o.kind);
-    const mesh = new THREE.Mesh(this.zoneGeo, new THREE.MeshBasicMaterial({ color: map && o.kind === 'fire' ? '#ffffff' : color, map, transparent: true, opacity: 0.45, depthWrite: false }));
+    const mesh = new THREE.Mesh(this.zoneGeo, styleZoneMaterial(new THREE.MeshBasicMaterial({ color: map && o.kind === 'fire' ? '#ffffff' : color, map, transparent: true, opacity: 0.45, depthWrite: false }), color));
     mesh.position.set(o.x, 0.07 + (this.zoneY = ((this.zoneY ?? 0) + 0.002) % 0.02), o.z);
     mesh.rotation.y = rand(0, TAU);
     mesh.scale.setScalar(o.r);
@@ -481,6 +482,7 @@ export class Combat {
     this.lMesh.instanceColor.needsUpdate = true;
 
     // zones
+    ZU.uTime.value = run.time;
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const zn = this.zones[i];
       run.useSeat(zn.seat);
