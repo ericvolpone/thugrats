@@ -188,6 +188,9 @@ registerMob('the_king', () => adult({ shirt: '#f4f4f4', pants: '#f4f4f4', hat: '
 registerMob('big_lou', () => adult({ shirt: '#3a0d0d', pants: '#1a1a1a', tie: '#f2c94c', hat: 'fedora', hatColor: '#f4f4f4', belly: true, girth: 1.7, mustache: true, prop: 'cards' }));
 registerMob('dealer_supreme', () => adult({ shirt: '#f4f4f4', vest: '#0d3a1a', pants: '#111', tie: '#c9a227', hair: '#ddd', collar: '#0d3a1a', prop: 'cards', girth: 1.2 }));
 
+// ── Raids ──
+registerMob('warden', () => adult({ shirt: '#3a3f2e', pants: '#24261c', vest: '#1c1e16', hat: 'cop', hatColor: '#15160f', badge: true, cape: '#2a1010', collar: '#c9a227', belt: '#c9a227', girth: 1.9, belly: true, mustache: true, hair: '#9a9a9a', glasses: '#111', prop: 'baton', tie: '#8a1a1a' }));
+
 // ── Pets ─────────────────────────────────────────────────────
 // Chinatown
 registerMob('alley_cat', () => quadruped({ fur: '#d88a3a', belly: '#f2d2a8', ear: '#e8a0a0', tail: 'long', size: 0.75, ears: 0.14 }));

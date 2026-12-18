@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { HEROES, heroById } from '../heroes/index.js';
 import { createHeroModel, MATS } from '../assets/models.js';
 import { PROPS } from '../assets/props.js';
-import { MAPS, DIFFICULTIES } from '../data/maps.js';
+import { MAPS, DIFFICULTIES, RAID_MAPS } from '../data/maps.js';
+import { RAID } from '../game/raid.js';
 import { TIERS, tierColor } from '../data/tiers.js';
 import { Save, heroXpToNext, HERO_MAX_LEVEL, BUILD_MAX } from '../save.js';
 import { abilityFit } from '../data/buildmap.js';
@@ -420,6 +421,40 @@ export class HomeScreen {
           const L = this.lobby;
           if (netHost && L) {
             // online: the lobby's players join this map (needs a guest)
+            if (L.players.length < 2) { sfx('warn'); this.netError = 'Wait for a friend to join (send them the code).'; this.render(); return; }
+            sfx('select');
+            this.onNetStart?.(L.start(), m.id, i);
+            return;
+          }
+          sfx('select'); this.onPlay(h.id, m.id, i, this.p2);
+        };
+        diffs.appendChild(b);
+      });
+      card.querySelector('.mc-row').appendChild(diffs);
+      body.appendChild(card);
+    }
+    this.renderRaids(body, h, netHost);
+  }
+
+  /** Raids (game/raid.js): a challenge mode. A difficulty opens once this hero has cleared any map on the one below it. */
+  renderRaids(body, h, netHost) {
+    for (const m of RAID_MAPS) {
+      const best = Math.max(-1, ...MAPS.map((x) => Save.bestClear(h.id, x.id)));
+      const card = el('div', 'map-card compact home-raid');
+      card.title = `${m.blurb}\nFarm for ${Math.round(RAID.farm / 60)} minutes, then fight the raid boss. No Crime Titans or Contraband.`;
+      card.innerHTML = `<div class="mc-top"><h3>⛓️ Raid: ${m.name}<span>CHALLENGE</span></h3></div>
+        <div class="blurb">Farm for ${Math.round(RAID.farm / 60)} min, then <b>${BOSSES.warden.name}</b> wakes up: big telegraphed attacks, three phases, and the Lockdown (stand in a blue zone).</div>
+        <div class="mc-row"></div>`;
+      const diffs = el('div', 'diffs');
+      DIFFICULTIES.forEach((d, i) => {
+        const ok = i === 0 || best >= i - 1;
+        const b = el('button', 'diff-btn', d.name);
+        b.style.background = d.color;
+        b.disabled = !ok;
+        b.title = ok ? `Thugs ×${d.hp} HP, ×${d.dmg} damage · boss HP ×${d.hp} · hero XP ×${d.heroXp}` : `Clear any map on ${DIFFICULTIES[i - 1].name} first`;
+        b.onclick = () => {
+          const L = this.lobby;
+          if (netHost && L) {
             if (L.players.length < 2) { sfx('warn'); this.netError = 'Wait for a friend to join (send them the code).'; this.render(); return; }
             sfx('select');
             this.onNetStart?.(L.start(), m.id, i);

@@ -17,6 +17,7 @@ import { Save } from '../save.js';
 import { RunLog } from './runlog.js';
 import { setSeeThrough } from './seeThrough.js';
 import { Evac, EVAC_BONUS } from './evac.js';
+import { Raid } from './raid.js';
 import { sfx } from '../audio.js';
 import { Seat, seatAccessors } from './seat.js';
 import { rand, TAU, pick, weighted, clamp } from '../util.js';
@@ -141,6 +142,9 @@ export class Run {
     this.bossWarn = null; // {x, z, t}
     this.nextChest = rand(...this.cfg.chestEvery) * 0.6;
     this.titans = map.titans.map((t, i) => ({ ...t, i, def: BOSSES[t.boss], state: 'locked', stand: 0, mob: null }));
+    // raid maps (data/maps.js RAID_MAPS): farm, then a raid boss (game/raid.js); no Feds
+    this.raid = map.raid ? new Raid(this) : null;
+    if (this.raid) this.cfg.duration = Infinity;
   }
 
   // ── accessors used by abilities/items ──────────────────────
@@ -538,7 +542,8 @@ export class Run {
       this.queue.push({ kind: 'item', minTier: 1, reason: `${def.name} dropped loot` });
       sfx('victory', 0.5);
     }
-    if (m.tier === 3) {
+    if (m.raidBoss) this.raid.bossDown(m);
+    else if (m.tier === 3) {
       this.titanKills++;
       const t = this.titans.find((tt) => tt.mob === m);
       if (t) {
@@ -973,7 +978,9 @@ export class Run {
     }
     const alive = this.mobs.alive;
     // co-op: more heroes, more thugs (both the spawn rate and how many it keeps alive)
-    const co = this.seats.length > 1 ? this.coopScale().spawn : 1;
+    let co = this.seats.length > 1 ? this.coopScale().spawn : 1;
+    const raidMul = this.raid ? this.raid.spawnMul() : 1; // raids: fewer thugs during the boss, none while it wakes / after
+    if (this.raid) { co *= raidMul; if (!raidMul) return; }
     const target = Math.min(this.mobs.cap, (18 + tm * 22) * this.diff.spawn * (feds ? 1.5 : 1) * co);
     const rate = (1.6 + tm * 1.15) * this.diff.spawn * (feds ? 2.5 : 1) * co;
     this.spawnAcc += dt * rate * (alive < target ? 1 : 0.1);
@@ -993,7 +1000,7 @@ export class Run {
     }
 
     // encircling wave every minute
-    if (this.time >= this.nextWave) {
+    if (this.time >= this.nextWave && raidMul >= 1) {
       this.nextWave += 60;
       const r = roster[0];
       const n = Math.min(70, Math.round((20 + tm * 4) * this.diff.spawn));
@@ -1007,7 +1014,7 @@ export class Run {
     }
 
     // bosses
-    if (!this.bossWarn && this.time >= this.nextBoss - 30) {
+    if (!this.bossWarn && this.time >= this.nextBoss - 30 && raidMul >= 1) {
       const [x, z] = pick(this.map.bossSpawns);
       this.bossWarn = { x, z, at: this.nextBoss };
       this.toast(`☠️ A boss arrives in 30s (check the minimap)`);
@@ -1093,6 +1100,7 @@ export class Run {
 
     this.updateDirector(dt);
     this.updateTitans(dt);
+    this.raid?.update(dt);
     this.mobs.update(dt);
     this.combat.update(dt);
     this.useSeat(home);
@@ -1236,6 +1244,7 @@ export class Run {
     Save.addRep(rep);
     this.log.save(outcome);
     this.result = { victory, outcome, evac, overtime: victory ? this.time - this.clearedAt : 0, rep, heroXp, levels, before, after: before + levels, gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: this.dmgBy, overBy: this.overBy };
+    this.raid?.onEnd(this.result);
     this.ui.showEnd(this.result, this);
   }
 
@@ -1272,6 +1281,7 @@ export class Run {
       gear: s0.gear, time: this.time, kills: this.kills, level: this.level, gold: Math.round(this.goldTotal), dmgBy: s0.dmgBy, overBy: s0.overBy, seats,
     };
     for (const s of this.seats) s.choice = null;
+    this.raid?.onEnd(this.result);
     this.net?.sendEnd(this.result); // online host: each guest gets its summary and its profile back
     this.ui.hideChoice();
     this.ui.showEnd(this.result, this);

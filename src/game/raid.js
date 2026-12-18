@@ -1,0 +1,370 @@
+import { rand, TAU, pick } from '../util.js';
+import { sfx } from '../audio.js';
+import { Telegraphs } from './telegraphs.js';
+
+/**
+ * Raids (a challenge mode, entered from the hideout's Play tab). A raid map (data/maps.js
+ * RAID_MAPS) runs as a normal Run with `run.raid` set:
+ *   farm    RAID.farm seconds of normal waves (XP, gold, chests); no Crime Titans, no Contraband
+ *   awaken  the yard clears and the raid boss climbs out of the drain in the middle
+ *   boss    one big boss (RaidBrain): telegraphed AOEs to dodge, phases as its HP drops,
+ *           and the Lockdown: the whole yard goes red except a couple of blue safe zones
+ *   won     the boss is down: the run ends as a clear a few seconds later
+ * Everything is decided on the host; online guests see the boss as a mob, its attacks as
+ * telegraphs (snapshot tele table, with their look) and this state through runSlow `rd`.
+ *
+ * Rewards: a raid pays what any run pays (hero XP, Rep). Raid loot goes in Raid.onEnd.
+ */
+export const RAID = {
+  farm: 300, // s before the boss wakes
+  awaken: 4.5, // s of entrance
+  hp: 80000, // boss HP, × difficulty thug HP, × (1 + hpPerSeat per extra hero)
+  hpPerSeat: 1.2,
+  phases: [0.7, 0.4], // HP fractions where phase 2 and 3 start
+  gap: [2.3, 1.8, 1.4], // s between attacks, by phase
+  lockEvery: [48, 42, 34], // s between Lockdowns, by phase
+  lockDelay: 6.5, // s from the warning to the hit
+  lockHit: 0.92, // Lockdown: share of max HP outside a safe zone
+  spawn: 0.2, // the director's spawn rate (and how many it keeps up) during the boss fight
+};
+const STATES = ['farm', 'awaken', 'boss', 'won'];
+const RED = '#ff3a24', BLUE = '#3aa8ff', AMBER = '#ff9a1f';
+
+export class Raid {
+  constructor(run) {
+    this.run = run;
+    this.R = run.map.yard ?? 40;
+    this.state = 'farm';
+    this.phase = 0; // boss phase 1..3 (0 before the boss)
+    this.boss = null;
+    this.t = 0;
+    this.warned = new Set();
+  }
+
+  get farmLeft() { return Math.max(0, RAID.farm - this.run.time); }
+  /** Living, present heroes. */
+  heroes() { return this.run.seats.filter((s) => !s.gone && !s.player.dead); }
+  netState() { return [STATES.indexOf(this.state), this.phase]; }
+  fromNet(d) { this.state = STATES[d[0]] ?? 'farm'; this.phase = d[1] ?? 0; }
+  /** The director's spawn rate (×), and whether waves / timed bosses come. */
+  spawnMul() { return this.state === 'farm' ? 1 : this.state === 'boss' ? RAID.spawn : 0; }
+
+  /** Dev: skip to `left` seconds before the boss wakes (thugrats.raid.skip()). */
+  skip(left = 5) {
+    const r = this.run;
+    if (this.state !== 'farm') return this.state;
+    const dt = Math.max(0, RAID.farm - left - r.time);
+    r.time += dt;
+    r.nextWave += dt; r.nextBoss += dt;
+    return this.state;
+  }
+
+  update(dt) {
+    const r = this.run;
+    if (this.state === 'farm') {
+      const left = RAID.farm - r.time;
+      for (const s of [60, 30, 10]) {
+        if (left > s || this.warned.has(s)) continue;
+        this.warned.add(s);
+        if (s === 10) r.ui.banner('Something stirs in the drain…', 'Get ready', false);
+        else r.toast(`🚨 The Warden wakes up in ${s}s. Grab what you can!`);
+      }
+      if (left <= 0) this.awaken();
+    } else if (this.state === 'awaken') {
+      this.t -= dt;
+      if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
+      if (this.t <= 0) this.spawnBoss();
+    }
+  }
+
+  /** Farm's over: the yard clears, the drain glows, a shockwave warning around it. */
+  awaken() {
+    const r = this.run;
+    this.state = 'awaken';
+    this.t = RAID.awaken;
+    r.bossWarn = null; // no timed boss in the middle of the raid
+    r.ui.banner('THE WARDEN WAKES UP', 'RAID BOSS · Clear the middle!', true);
+    sfx('titan');
+    r.shake(0.6);
+    // the yard goes quiet: every thug drops where it stands (and leaves its loot)
+    for (const m of [...r.mobs.list]) if (!m.dead) r.kill(m, null);
+    const t = r.telegraphs.add('circle', { x: 0, z: 0, r: 11, look: 'haze', color: RED }, RAID.awaken, (tt) => {
+      this.hurtIn((p) => Telegraphs.contains(tt, p.x, p.z, p.radius * 0.6), 0.35);
+      r.fx.explosion(0, 0, 9, AMBER);
+      r.fx.ring(0, 0, 14, RED, 0.6);
+    });
+    if (t) t.owner = this;
+  }
+
+  spawnBoss() {
+    const r = this.run;
+    const m = r.mobs.spawnBoss('warden', 0, 0);
+    m.hp = m.maxHp = this.bossMaxHp();
+    m.dmg = m.def.dmg * r.diff.dmg;
+    m.raidBoss = true;
+    m.spawnT = 0;
+    m.facing = Math.atan2(r.player.x, r.player.z);
+    m.brain = new RaidBrain(r, m, this);
+    this.boss = m;
+    this.state = 'boss';
+    this.phase = 1;
+    r.ui.banner(m.def.name, 'RAID BOSS — dodge everything', true);
+    r.shake(0.9);
+    sfx('titan');
+    r.fx.ring(0, 0, 6, AMBER, 0.5);
+    r.fx.ring(0, 0, 16, RED, 0.8);
+    r.fx.burst(0, 1, 0, '#3a3834', 60, 9, 0.9);
+  }
+
+  /** The boss's HP: RAID.hp × difficulty thug HP × (1 + hpPerSeat per extra hero). */
+  bossMaxHp() {
+    const r = this.run, n = Math.max(1, r.seats.filter((s) => !s.gone).length);
+    return Math.round(RAID.hp * r.diff.hp * (1 + RAID.hpPerSeat * (n - 1)));
+  }
+
+  /** Run.kill: the raid boss is down. */
+  bossDown(m) {
+    const r = this.run;
+    if (this.state === 'won') return;
+    this.state = 'won';
+    r.bossKills++;
+    r.clearedAt = r.time; // a raid win counts as a clear for the run's rewards (Run.end)
+    r.telegraphs.clearFor(m);
+    for (const o of [...r.mobs.list]) if (!o.dead && o !== m) r.kill(o, null);
+    for (let i = 0; i < 30; i++) r.pickups.coin(m.x + rand(-4, 4), m.z + rand(-4, 4), 5);
+    r.ui.banner('RAID CLEARED', `${m.def.name} is down!`, true);
+    r.shake(0.8);
+    sfx('victory');
+    r.later(5, () => r.end('raid'));
+  }
+
+  /** Run.end / endCoop, after the run's own rewards: the hook for raid loot (none yet). */
+  onEnd(result) {
+    result.raid = { won: this.state === 'won', phase: this.phase, bossHp: this.boss ? Math.max(0, this.boss.hp / this.boss.maxHp) : 1 };
+  }
+
+  /** Hurt every living hero for whom inside(player) holds by `pct` of their max HP (× difficulty). */
+  hurtIn(inside, pct, src = this.boss) {
+    const r = this.run, k = 1 + 0.08 * r.diffIndex;
+    for (const s of r.seats) {
+      const p = s.player;
+      if (s.gone || p.dead || !inside(p)) continue;
+      r.hurtPlayer(s.stats.maxHp * pct * k, src, s);
+    }
+  }
+}
+
+/**
+ * The raid boss's AI (mobs.js calls update / reads busy, dash, pose like a BossBrain). It plods
+ * after the nearest hero and works through a rotation of telegraphed attacks; Lockdowns and
+ * adds come on their own timers. Damage is a share of each hero's max HP.
+ */
+const ROTATION = [
+  ['slam', 'cone', 'rings', 'slam', 'puddle'],
+  ['fan', 'rings', 'puddle', 'cone', 'slam', 'fan'],
+  ['fan5', 'rings', 'puddle', 'cone2', 'fan', 'rings', 'puddle'],
+];
+
+export class RaidBrain {
+  constructor(run, m, raid) {
+    this.run = run;
+    this.m = m;
+    this.raid = raid;
+    this.busyT = 2.4; // the entrance roar
+    this.dash = null;
+    this.pose = -0.5;
+    this.phase = 1;
+    this.gap = 1.5;
+    this.step = 0;
+    this.lockT = 16; // the first Lockdown comes early, so it gets learned while the boss is fresh
+    this.addsT = 30;
+  }
+
+  get busy() { return this.busyT > 0; }
+
+  update(dt) {
+    const m = this.m, raid = this.raid;
+    this.pose *= Math.exp(-5 * dt);
+    this.chase(dt);
+    const frac = m.hp / m.maxHp;
+    const want = 1 + RAID.phases.filter((f) => frac < f).length;
+    if (want > this.phase) return this.enterPhase(want);
+    if (this.busyT > 0) { this.busyT -= dt; return; }
+    this.lockT -= dt;
+    if (this.lockT <= 0) {
+      this.lockT = RAID.lockEvery[this.phase - 1];
+      return this.lockdown();
+    }
+    if (this.phase >= 2 && (this.addsT -= dt) <= 0) {
+      this.addsT = this.phase === 3 ? 26 : 32;
+      this.adds();
+    }
+    this.gap -= dt;
+    if (this.gap > 0 || !raid.heroes().length) return;
+    const rot = ROTATION[this.phase - 1];
+    this.cast(rot[this.step++ % rot.length]);
+    this.gap = RAID.gap[this.phase - 1];
+  }
+
+  enterPhase(n) {
+    const r = this.run;
+    this.phase = n;
+    this.raid.phase = n;
+    this.step = 0;
+    this.busyT = 1.6;
+    this.pose = -0.6;
+    this.lockT = 2.5; // a phase opens with a Lockdown
+    this.addsT = 6;
+    r.ui.banner(`PHASE ${n}`, n === 2 ? 'The Warden calls the guards' : 'The Warden is furious: faster, wider, more', true);
+    r.shake(0.5);
+    sfx('warn');
+    r.fx.ring(this.m.x, this.m.z, 8, RED, 0.6);
+  }
+
+  /** A hero to aim at: the one it's chasing, or (spread) any living one. */
+  target(spread = false) {
+    const live = this.raid.heroes();
+    if (!live.length) return this.run.player;
+    return spread ? pick(live).player : (this.m.tgtP ?? live[0].player);
+  }
+
+  tele(shape, o, delay, pct, after) {
+    const r = this.run;
+    const t = r.telegraphs.add(shape, { look: 'haze', color: RED, ...o }, delay, (tt) => {
+      if (pct) this.raid.hurtIn((p) => Telegraphs.contains(tt, p.x, p.z, p.radius * 0.6), pct, this.m);
+      r.fx.telegraphPop(tt);
+      after?.(tt);
+    });
+    if (t) t.owner = this.m;
+    return t;
+  }
+
+  cast(kind) {
+    const r = this.run, m = this.m;
+    const p = this.target();
+    const toP = Math.atan2(p.x - m.x, p.z - m.z);
+    m.facing = toP;
+    sfx('warn', 0.3);
+    const P = this.phase;
+    switch (kind) {
+      case 'slam':
+      case 'fan':
+      case 'fan5': {
+        // ground slams along lines out from the boss
+        const n = kind === 'slam' ? 1 : kind === 'fan' ? 3 : 5, spread = kind === 'fan5' ? 0.42 : 0.55, d = 1.7 + n * 0.05;
+        for (let i = 0; i < n; i++) {
+          const a = toP + (i - (n - 1) / 2) * spread;
+          this.tele('line', { x: m.x, z: m.z, angle: a, len: 36, width: n === 1 ? 5.5 : 4.4 }, d, 0.45, i === 0 ? () => { r.shake(0.35); this.pose = 0.6; } : null);
+        }
+        this.busyT = d;
+        this.pose = -0.45;
+        break;
+      }
+      case 'cone':
+      case 'cone2': {
+        const arc = P === 1 ? 100 : 115, len = 19;
+        this.tele('cone', { x: m.x, z: m.z, angle: toP, len, arc }, 1.5, 0.4, () => { r.shake(0.3); this.pose = 0.6; });
+        if (kind === 'cone2') this.tele('cone', { x: m.x, z: m.z, angle: toP + Math.PI, len, arc }, 1.5, 0.4);
+        this.busyT = 1.5;
+        this.pose = -0.4;
+        break;
+      }
+      case 'rings': {
+        // shockwaves out from the boss in two beats, checkerboard style: every other band warns
+        // first; when they go off, the bands between them warn (short): step into one that just went
+        const band = 6, n = 6, d0 = 1.7, d1 = 1.2, x = m.x, z = m.z;
+        const second = () => {
+          if (m.dead) return;
+          for (let i = 1; i < n; i += 2) this.tele('donut', { x, z, inner: i * band, outer: (i + 1) * band, color: '#ff6a30' }, d1, 0.3, i === 1 ? () => r.shake(0.3) : null);
+        };
+        for (let i = 0; i < n; i += 2) this.tele('donut', { x, z, inner: i * band, outer: (i + 1) * band }, d0, 0.3, i === 0 ? () => { r.shake(0.3); second(); } : null);
+        this.busyT = d0 + 0.2;
+        this.pose = -0.5;
+        break;
+      }
+      case 'puddle': {
+        // a puddle that follows a hero, then stops for a moment and bursts: keep moving
+        const targets = P === 1 ? [this.target(true)] : this.raid.heroes().map((s) => s.player);
+        for (const q of targets) {
+          const t = this.tele('circle', { x: q.x, z: q.z, r: P === 3 ? 3.8 : 3.3, color: '#c04cff' }, 4.6, 0.35, (tt) => r.fx.explosion(tt.x, tt.z, tt.r * 0.8, '#c04cff'));
+          if (t) t.chase = { p: q, speed: 4.4, stop: 0.8 };
+        }
+        this.busyT = 0.8;
+        this.pose = -0.3;
+        break;
+      }
+      default: break;
+    }
+  }
+
+  /** Move chasing puddles toward their hero (they stop STOP s before they burst). */
+  chase(dt) {
+    for (const t of this.run.telegraphs.list) {
+      const c = t.chase;
+      if (!c || t.owner !== this.m || t.delay - t.t < c.stop) continue;
+      const dx = c.p.x - t.x, dz = c.p.z - t.z, d = Math.hypot(dx, dz);
+      if (d < 0.05) continue;
+      const k = Math.min(d, c.speed * dt) / d;
+      t.x += dx * k;
+      t.z += dz * k;
+      t.g.position.x = t.x;
+      t.g.position.z = t.z;
+    }
+  }
+
+  /** Guards and dogs pour in from the yard's edge. */
+  adds() {
+    const r = this.run, R = this.raid.R;
+    const n = this.phase === 3 ? 7 : 5;
+    const a0 = rand(0, TAU);
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * TAU, x = Math.sin(a) * (R - 4), z = Math.cos(a) * (R - 4);
+      const [fx, fz] = r.world.freeSpot(x, z, 1);
+      r.mobs.spawn(i % 3 === 2 ? 'k9' : 'riot_cop', fx, fz, i === 0);
+      r.fx.burst(fx, 0.5, fz, '#ffd23f', 6, 3);
+    }
+    r.toast('🚔 Guards incoming!');
+  }
+
+  /**
+   * The signature mechanic: the whole yard turns red, a couple of blue safe zones appear,
+   * and whoever isn't standing in one when it goes off takes RAID.lockHit of their max HP.
+   */
+  lockdown() {
+    const r = this.run, raid = this.raid, R = raid.R;
+    const live = raid.heroes();
+    const nH = Math.max(1, r.seats.filter((s) => !s.gone).length);
+    const count = nH >= 3 ? 3 : 2;
+    const rad = (this.phase === 3 ? 3.0 : 3.5) + 0.4 * (nH - 1);
+    // random spots, apart from each other and from the boss, with one within reach of every hero
+    let spots = null, any = null;
+    for (let tries = 0; tries < 80 && !spots; tries++) {
+      const s = [];
+      for (let i = 0; i < count; i++) {
+        const a = rand(0, TAU), d = rand(7, R - 6);
+        s.push([Math.sin(a) * d, Math.cos(a) * d]);
+      }
+      const apart = s.every((a, i) => s.every((b, j) => j <= i || Math.hypot(a[0] - b[0], a[1] - b[1]) > 14));
+      const offBoss = s.every(([x, z]) => Math.hypot(x - this.m.x, z - this.m.z) > this.m.radius + rad + 2);
+      const reach = live.every((h) => s.some(([x, z]) => Math.hypot(x - h.player.x, z - h.player.z) < 24 - tries * 0.1));
+      if (apart && offBoss && (reach || tries > 60)) spots = s;
+      if (apart) any ??= s;
+    }
+    spots ??= any ?? [[R * 0.4, 0], [-R * 0.4, 0]];
+    const D = RAID.lockDelay;
+    const zones = spots.map(([x, z]) => this.tele('circle', { x, z, r: rad, look: 'safe', color: BLUE }, D, 0));
+    this.tele('circle', { x: 0, z: 0, r: R + 3, look: 'lockdown', color: RED }, D, 0, () => {
+      raid.hurtIn((p) => !zones.some((zt) => zt && Telegraphs.contains(zt, p.x, p.z, p.radius * 0.2)), RAID.lockHit, this.m);
+      r.fx.ring(0, 0, R, RED, 0.7);
+      r.fx.ring(0, 0, R * 0.6, AMBER, 0.6);
+      r.shake(0.8);
+      sfx('boom');
+      this.pose = 0.7;
+    });
+    r.ui.banner('LOCKDOWN!', 'Get in a blue zone!', true);
+    sfx('titan', 0.6);
+    this.busyT = D + 0.6;
+    this.pose = -0.6;
+    this.gap = 1.2;
+  }
+}

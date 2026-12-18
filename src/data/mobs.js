@@ -246,6 +246,11 @@ export const BOSSES = {
       { type: 'nova', cd: 7, count: 18, dmg: 15, speed: 10, color: '#f2c94c' },
     ],
   },
+  // the raid boss (game/raid.js): its attacks come from RaidBrain, not `mechanics`; hp is set by the raid
+  warden: {
+    name: 'The Warden', title: 'Raid Boss', model: 'warden', scale: 3.7, hp: 1, dmg: 30, speed: 2.5, radius: 2.4, titan: true, raid: true, armor: 0,
+    mechanics: [],
+  },
   big_lou: {
     name: 'Big Lou', title: 'Owner of the House', model: 'big_lou', scale: 3.6, hp: 24000, dmg: 42, speed: 2.8, radius: 2.4, titan: true, final: true,
     mechanics: [

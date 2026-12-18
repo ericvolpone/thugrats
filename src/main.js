@@ -197,6 +197,12 @@ window.thugrats = {
   home,                                   // the hideout screen
   runs: () => storedRuns(),               // run logs kept in this browser
   exportRuns: () => exportRuns(),         // download them as one JSON file
+  raid: { // raids (game/raid.js): play('the_yard') starts one; skip(5) jumps to 5 s before the boss wakes
+    play: (diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, 'the_yard', diff, p2)),
+    skip: (left = 5) => run?.raid?.skip(left) ?? 'not a raid',
+    get state() { return run?.raid ? { state: run.raid.state, phase: run.raid.phase, farmLeft: Math.round(run.raid.farmLeft), bossHp: run.raid.boss ? Math.round(run.raid.boss.hp) : null } : null; },
+    hurt: (frac = 0.5) => { const b = run?.raid?.boss; if (b && !b.dead) { b.hp = Math.max(1, b.maxHp * frac); } return b?.hp; }, // dev: set the boss to a share of its HP
+  },
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac
   touch: IS_TOUCH,
   step: (secs = 1, dt = 1 / 60) => { for (let i = Math.round(secs / dt); i > 0; i--) frame(dt); return run?.time ?? null; }, // dev: run frames by hand (hidden tabs throttle the loop)
@@ -227,6 +233,9 @@ window.thugrats = {
     paint();
     return ZONE_STYLES;
   },
+  raidLab: Object.assign((opts) => import('./dev/raidLab.js').then((m) => m.raidLab(opts)), { // headless raid runs with a dodging bot (dev)
+    online: (opts) => import('./dev/raidLab.js').then((m) => m.raidOnline(opts)), // host + one puppet guest over the loopback
+  }),
   balance: (opts) => import('./dev/balance.js').then((m) => m.balance(opts)), // per-ability damage lab (dev)
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),

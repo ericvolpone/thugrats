@@ -34,7 +34,7 @@ const CHUNK = 600; // steps between yields to the browser (Math.random is restor
 const TOL = 0.1;   // compare: flag anything that moved more than 10%
 
 /** Planned builds (the start ability plus four), used for deterministic picks. */
-const BUILDS = {
+export const BUILDS = {
   lenny: ['pistol', 'tommy', 'racket', 'goon', 'driveby'],
   tony: ['haymaker', 'ground_pound', 'bottle', 'lariat', 'folding_chair'],
   boom: ['dynamite_stick', 'pipe_bomb', 'napalm', 'firecrackers', 'rockets'],
@@ -171,7 +171,7 @@ function botInput(getRun) {
 /** Co-op mortal run: if nobody has gone down by this time, seat 1 is knocked down (to test revives). */
 const FORCE_DOWN_AT = 60;
 
-function pickCard(r, plan) {
+export function pickCard(r, plan) {
   const cards = r.choice.cards ?? [];
   const idOf = (c) => (c.type === 'newAbility' ? c.def?.id : c.type === 'abilityUp' ? c.ability?.def?.id : null);
   return cards.find((c) => plan.includes(idOf(c))) ?? cards[0] ?? null;

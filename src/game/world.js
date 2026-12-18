@@ -47,7 +47,7 @@ export class World {
   constructor(scene, map) {
     this.scene = scene;
     this.map = map;
-    this.half = MAP_DEFAULTS.half;
+    this.half = map.half ?? MAP_DEFAULTS.half; // raid arenas are smaller (data/maps.js RAID_MAPS)
     // static colliders. Solid from y0 (default 0) up to h. Decks have y0 > 0 (you
     // walk under them), ramps slope (see surf). kind: building | prop | water | deck | ramp | roof
     this.rects = []; // {x0,z0,x1,z1,h,kind,y0?,ramp?}

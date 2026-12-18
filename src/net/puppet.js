@@ -27,6 +27,7 @@ import { sfx, silenceSfx, sfxSilenced } from '../audio.js';
 import { heroXpBonus, repForRun } from '../data/account.js';
 import { TAU } from '../util.js';
 import { SEAT_F, MOB_F } from './snapshot.js';
+import { TELE_LOOKS } from '../game/telegraphs.js';
 
 const DELAY = 0.1; // seconds behind the newest snapshot
 const SNAP_DIST = 2; // prediction off by more than this (m): jump there instead of smoothing
@@ -197,6 +198,7 @@ export class Puppet {
     r.bossKills = R.bk ?? r.bossKills;
     r.bossWarn = R.bw ? { x: R.bw[0] / 100, z: R.bw[1] / 100, at: R.bw[2] } : null;
     r.clearedAt = R.cl;
+    if (R.rd && r.raid) r.raid.fromNet(R.rd);
     r.titanKills = 0;
     (R.ti ?? []).forEach(([state, stand], i) => {
       const t = r.titans[i];
@@ -431,7 +433,7 @@ export class Puppet {
     if (!def) return null;
     const sc = r.mobScale(tier >= 2), d = e.dy;
     const m = r.mobs.make({
-      def, typeId: type, tier, x: d[0] / 100, z: d[1] / 100, hp: def.hp * sc.hp * (tier === 1 ? 7 : 1), dmg: 0, speed: def.speed,
+      def, typeId: type, tier, x: d[0] / 100, z: d[1] / 100, hp: def.raid ? r.raid?.bossMaxHp() ?? 1 : def.hp * sc.hp * (tier === 1 ? 7 : 1), dmg: 0, speed: def.speed,
       radius: def.radius * (tier === 1 ? 1.45 : 1), scale: e.st[2] / 100, xp: 0,
     });
     m.id = id;
@@ -577,18 +579,18 @@ export class Puppet {
     }
     for (const [id, e] of B.tele) {
       let t = this.teleById.get(id);
-      const [sh, a, b, angle, delay, col] = e.st, d = e.dy;
+      const [sh, a, b, angle, delay, col, look] = e.st, d = e.dy;
       if (!t) {
         if (this.teleById.has(id)) continue;
         const shape = TELE_SHAPES[sh];
-        const o = { x: d[0] / 100, z: d[1] / 100, y: d[2] / 100, angle: angle / 100, color: this.guest.dec.str(col) || undefined };
+        const o = { x: d[0] / 100, z: d[1] / 100, y: d[2] / 100, angle: angle / 100, color: this.guest.dec.str(col) || undefined, look: TELE_LOOKS[look] ?? 'classic' };
         if (shape === 'circle') o.r = a / 100;
         else if (shape === 'donut') { o.inner = a / 100; o.outer = b / 100; } else if (shape === 'cone') { o.len = a / 100; o.arc = b / 100; } else { o.width = a / 100; o.len = b / 100; }
         t = T.add(shape, o, Math.max(0.05, delay / 100));
         this.teleById.set(id, t);
         if (!t) continue;
       }
-      if (t && T.list.includes(t)) t.g.position.set(d[0] / 100, t.g.position.y, d[1] / 100);
+      if (t && T.list.includes(t)) { t.x = d[0] / 100; t.z = d[1] / 100; t.g.position.set(t.x, t.g.position.y, t.z); } // (raid puddles chase heroes)
     }
   }
 

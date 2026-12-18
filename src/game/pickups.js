@@ -144,6 +144,7 @@ export class Pickups {
     beam.position.set(x, 15, z);
     this.scene.add(beam);
     this.market = { x, z, mesh, sign, beam, warned: -9 };
+    if (this.run.map.raid) { mesh.visible = sign.visible = beam.visible = false; this.market.off = true; } // raids: no Contraband
   }
 
   gem(x, z, value) {
@@ -317,6 +318,7 @@ export class Pickups {
     }
 
     const mk = this.market;
+    if (mk.off) return;
     const has = run.contracts > 0;
     mk.sign.userData.set(has ? `BLACK MARKET (${run.contracts})` : 'BLACK MARKET', has ? '#5dff9a' : '#c9b8e0', 'rgba(20,10,30,0.8)');
     mk.beam.material.opacity = has ? 0.13 + Math.sin(t * 3) * 0.05 : 0;

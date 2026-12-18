@@ -307,4 +307,44 @@ export const LAYOUTS = {
     w.perimeter(12, { palette: ['#3b1d4a', '#1d2e4a', '#4a1d2e', '#2a2a2a'] });
     w.scatter(['bench', 'trashcan', 'lamp', 'palm', 'car', 'planter'], 50);
   },
+
+  // ── The Yard (raid arena, data/maps.js RAID_MAPS): a round prison yard inside thick walls ──
+  the_yard(w, rnd) {
+    const R = w.map.yard ?? 40, H = w.half, S = 4;
+    const stone = C('#6e6a62'), cap = C('#4a4842'), dark = C('#3a3834');
+    // the wall: every 4 m cell outside the yard is solid (so nothing spawns or wanders out there)
+    for (let x = -H - 12; x < H + 12; x += S) {
+      for (let z = -H - 12; z < H + 12; z += S) {
+        const cx = x + S / 2, cz = z + S / 2, d = Math.hypot(cx, cz);
+        if (d < R + 2) continue;
+        const rim = d < R + 7;
+        const h = rim ? 6.5 + ((Math.floor(cx * 7 + cz * 13) & 3) * 0.25) : 9;
+        w.bparts.push(paint(new THREE.BoxGeometry(S, h, S).translate(cx, h / 2, cz), (p) => (p.y > h - 0.05 ? (rim ? cap : dark) : stone), 0.05));
+        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, kind: 'building' });
+      }
+    }
+    // guard towers on the wall
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8, x = Math.sin(a) * (R + 5), z = Math.cos(a) * (R + 5);
+      w.bparts.push(paint(new THREE.BoxGeometry(4.5, 13, 4.5).translate(x, 6.5, z), (p) => (p.y > 12.9 ? cap : C('#5e5a54')), 0.05));
+      w.bparts.push(paint(new THREE.BoxGeometry(5.5, 0.5, 5.5).translate(x, 13.2, z), C('#2a2a2a')));
+    }
+    // the yard floor: worn dirt, a painted ring near the wall, the drain in the middle the Warden climbs out of
+    w.disc(0, 0, R + 2, '#6a6458', 0.012);
+    w.disc(0, 0, R - 0.6, '#5a5650', 0.014);
+    w.disc(0, 0, R - 1.4, '#6a6458', 0.016);
+    w.disc(0, 0, 9, '#4e4a44', 0.02);
+    w.disc(0, 0, 4.2, '#2a2826', 0.024);
+    w.disc(0, 0, 3.4, '#121212', 0.028);
+    for (const [x0, z0, x1, z1] of [[-12, 30, 12, 31], [-12, -31, 12, -30]]) w.patch(x0, z0, x1, z1, '#e8d26a', 0.02);
+    // a little cover near the walls (jumpable); the middle stays open for the fight
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + rnd() * 0.3, r = R - 6 - rnd() * 5;
+      w.prop(['crate', 'barrel', 'bench'][i % 3], Math.sin(a) * r, Math.cos(a) * r, a);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2, r = R - 2.5;
+      w.prop('lamp', Math.sin(a) * r, Math.cos(a) * r);
+    }
+  },
 };

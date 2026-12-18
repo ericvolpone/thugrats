@@ -94,6 +94,24 @@ No server and no accounts: browsers connect directly (WebRTC). Each friend plays
 - **Strict networks:** about 1 connection in 10 can't be made without a relay server, e.g. some office, school or mobile networks. The join tries twice, then says **couldn't connect**. If that happens, try another network (a phone hotspot often works).
 - Dev: `thugrats.smoke({net: true})` (add `lag: true` for 120 ± 30 ms and 2% loss) and `thugrats.netTest()` test it all in one page; `thugrats.net.*` has the lobby helpers.
 
+## Raids (challenge mode)
+
+A raid is one long fight against a raid boss. It's on the hideout's **Play** tab, under the maps: **⛓️ Raid: The Yard**. Normal is always open; each harder difficulty opens once your hero has cleared any map on the one below it. Solo, couch co-op and online co-op all work (online: the host clicks the raid's difficulty, like a map's).
+
+- **The Yard:** a round prison yard with high walls, smaller than the maps.
+- **Farm (5:00):** the usual waves, XP, gold, chests and the timed boss. No Crime Titans and no Contraband: the Black Market is shut. The timer at the top counts down to the boss (`☠ BOSS IN 4:12`).
+- **The Warden wakes up:** every thug in the yard drops (with its loot), a shockwave warning fills around the drain, then **The Warden** climbs out: 80k HP on Normal, ×the difficulty's thug HP, +120% per extra hero.
+- **The fight:** three phases (ticks at 70% and 40% on the boss bar). Each phase opens with a Lockdown and brings faster, wider attacks. From phase 2, guards and dogs pour in from the walls. A few thugs keep trickling in. Every attack is a ground warning in the Haze look that fills up before it hits. Hits take a share of your max HP (+8% per difficulty step), so dodging matters more than gear:
+  - **Slams:** lines out from the boss (1, then fans of 3 and 5).
+  - **Cones:** in front of it (front and back in phase 3).
+  - **Shockwaves:** rings in two beats. Stand in a gap for the first beat, then step into a band that just went off before the second.
+  - **Chasing puddles:** purple circles that follow a hero, stop for a moment, then burst. One per hero from phase 2.
+  - **🔵 Lockdown (the big one):** the whole yard turns red except 2 blue safe zones (3 with 3+ heroes; bigger in co-op, smaller in phase 3). It goes off after 6.5 s. Anyone not standing in a blue zone takes 92% of their max HP. There's always a zone within reach of every hero.
+- **Win or lose:** kill the Warden and the raid is cleared (end screen **Raid Cleared!**). If everyone goes down, it's **Raid Failed**. For now a raid pays what any run pays (hero XP and Rep, a clear's bonus for a win) and records no map clear. Raid loot goes in `Raid.onEnd` (`src/game/raid.js`).
+- **Tuning:** everything is in `RAID` at the top of `src/game/raid.js`: farm length, boss HP and per-hero scaling, phase thresholds, attack gaps, Lockdown timing and damage, thug trickle.
+- **Online:** the host runs the boss. Guests see it as a mob, its attacks as telegraphs (each one carries its look, so the safe zones and the cut-out yard draw the same), and the raid state through the snapshot.
+- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
+
 ## The loop
 
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**
@@ -379,7 +397,8 @@ src/
     mobs.js            instanced mobs, spatial grid, AI (hop, high jump, climb, fly), targeting
     flow.js            3D flow field: floors per cell, walk/drop/hop edges, BFS from the hero
     seeThrough.js      dithered cutouts: hero cylinder + area cutaway (decks clear overhead)
-    bossBrain.js       boss/titan mechanics → telegraphs.js (ground warnings)
+    bossBrain.js       boss/titan mechanics → telegraphs.js (ground warnings: classic, haze, safe, lockdown looks)
+    raid.js            raids: farm → raid boss (RaidBrain: phases, Lockdown safe zones), RAID tuning
     combat.js          bullets, lobs, zones, traps, cars, orbits, marks, goons
     world.js           arena drawing, levels (deck/ramp/roof/block), collision + floor queries
                        (indexed in an 8 m grid); layouts.js = one layout per map
@@ -423,4 +442,6 @@ thugrats.exportGLB('lenny')     // download a model for Blender
 thugrats.Save.wipe()            // reset progress
 thugrats.p2()                   // co-op without a second pad: "Add player 2" with player 2 on IJKL
 thugrats.smoke({compare: true, coop: true})   // seeded headless runs vs. docs/coop-baseline.json
+thugrats.raid.play(0)  thugrats.raid.skip(5)  thugrats.raid.hurt(0.4)   // raids (see Raids)
+thugrats.raidLab({hero: 'prof', god: true})   // headless raid with a dodging bot: fight length, boss DPS
 ```

@@ -205,4 +205,38 @@ export const MAP_DEFAULTS = {
   chestEvery: [35, 55],
 };
 
-export const mapById = (id) => MAPS.find((m) => m.id === id);
+/**
+ * Raid arenas (game/raid.js): not in the map list. A raid map is a small round yard
+ * (half = arena half-size, yard = the yard's radius) with no Crime Titans: farm, then
+ * the raid boss wakes in the middle.
+ */
+export const RAID_MAPS = [
+  {
+    id: 'the_yard',
+    raid: true,
+    layout: 'the_yard',
+    half: 46,
+    yard: 40,
+    spawn: [0, 22],
+    name: 'The Yard',
+    blurb: 'A round prison yard with high walls. Farm the guards, then the Warden wakes up.',
+    theme: {
+      ground: '#5a5650', street: '#46433f', line: '#e8d26a', sidewalk: '#7a766e',
+      buildings: ['#6e6a62', '#5e5a54', '#7a7468'],
+      sky: '#141820', fog: '#262a36', hemi: ['#ffe2c0', '#30343e'], sun: '#ffe0b8',
+      props: ['crate', 'barrel', 'bench'],
+    },
+    roster: [
+      { mob: 'rat', from: 0, w: 10 },
+      { mob: 'mallcop', from: 0.5, w: 7 },
+      { mob: 'k9', from: 1.5, w: 5 },
+      { mob: 'security', from: 2.5, w: 4 },
+      { mob: 'riot_cop', from: 3.5, w: 3 },
+    ],
+    bosses: ['officer_donut'],
+    titans: [],
+    bossSpawns: [[-24, -20], [24, -20], [0, -30]],
+  },
+];
+
+export const mapById = (id) => MAPS.find((m) => m.id === id) ?? RAID_MAPS.find((m) => m.id === id);

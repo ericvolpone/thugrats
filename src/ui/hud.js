@@ -20,6 +20,7 @@ import { upgradeText } from '../game/stats.js';
 import { CHEST_LIFE } from '../game/pickups.js';
 import { banishKind } from '../game/upgrades.js';
 import { REVIVE_TIME } from '../game/run.js';
+import { RAID } from '../game/raid.js';
 import { fmtTime, fmtNum, el } from '../util.js';
 import { heroXpToNext, Save } from '../save.js';
 import { sfx } from '../audio.js';
@@ -350,9 +351,17 @@ export class Hud {
     ct.classList.toggle('hidden', !r.contracts);
     ct.textContent = `📜 ${r.contracts}`;
     const tm = this.$('hud-time');
-    const left = r.cfg.duration - r.time;
-    tm.textContent = left > 0 ? fmtTime(left) : `FEDS +${fmtTime(-left)}`;
-    tm.classList.toggle('feds', left <= 60);
+    if (r.raid) {
+      // raids: a countdown to the boss, then the fight's phase
+      const rd = r.raid, fl = Math.max(0, RAID.farm - r.time);
+      tm.textContent = rd.state === 'farm' ? `☠ BOSS IN ${fmtTime(fl)}` : rd.state === 'awaken' ? '☠ IT WAKES' : rd.state === 'won' ? '🏆 RAID CLEARED' : `☠ PHASE ${rd.phase}`;
+      tm.classList.toggle('feds', rd.state === 'farm' ? fl <= 30 : rd.state !== 'won');
+      tm.classList.toggle('raid-pulse', rd.state === 'farm' && fl <= 10 && fl > 0);
+    } else {
+      const left = r.cfg.duration - r.time;
+      tm.textContent = left > 0 ? fmtTime(left) : `FEDS +${fmtTime(-left)}`;
+      tm.classList.toggle('feds', left <= 60);
+    }
 
     // abilities
     const key = r.abilities.map((a) => a.def.id + a.level).join() + '|' + r.allItems().map((i) => i.def.id + i.level).join();
@@ -400,7 +409,13 @@ export class Hud {
       const st = t.state === 'ready' ? ' — stand in the beam!' : t.state === 'active' ? ' — FIGHT' : '';
       return `<div class="titan-row ${t.state}"><b>🗿 ${t.def.name}</b>${t.def.final ? ' <span class="c">(final)</span>' : ''}${st}<br>${conds}</div>`;
     }).join('');
-    if (r.clearedAt != null) {
+    if (r.raid) {
+      const rd = r.raid, fl = Math.max(0, RAID.farm - r.time);
+      const msg = rd.state === 'farm' ? `Farm XP, gold and chests. The Warden wakes in <b>${fmtTime(fl)}</b>.`
+        : rd.state === 'won' ? '✓ The Warden is down!' : 'Dodge the red. <b style="color:#5ab8ff">LOCKDOWN</b>: stand in a <b style="color:#5ab8ff">blue zone</b> or get flattened.';
+      tl.innerHTML = `<div class="titan-row raid ${rd.state}"><b>⛓️ RAID · ${r.map.name}</b><br><span class="c">${msg}</span></div>`;
+    }
+    if (r.clearedAt != null && !r.raid) {
       const ev = r.evac;
       const msg = !ev ? 'inbound…' : ev.state === 'inbound' ? `landing in ${Math.ceil(9 - ev.t)}s` : 'stand on the H to get out (bonus), or keep fighting';
       tl.innerHTML += `<div class="titan-row evac"><b>🚁 Evac chopper</b> — ${msg}<br><span class="c ok">✓ Map cleared ${fmtTime(r.time - r.clearedAt)} ago</span></div>`;
@@ -408,7 +423,12 @@ export class Hud {
 
     // boss bars
     const bosses = r.mobs.list.filter((m) => m.tier >= 2 && !m.dead);
-    this.$('boss-bars').innerHTML = bosses.slice(0, 3).map((m) => `<div class="boss-bar ${m.tier === 3 ? 'titan' : ''}"><div class="nm"><span>${m.def.name}</span><span>${fmtNum(Math.max(0, m.hp))}</span></div><div class="tr"><i style="width:${(Math.max(0, m.hp) / m.maxHp) * 100}%"></i></div></div>`).join('');
+    bosses.sort((a, b) => (b.def.raid ? 1 : 0) - (a.def.raid ? 1 : 0)); // the raid boss's bar on top
+    this.$('boss-bars').innerHTML = bosses.slice(0, 3).map((m) => {
+      const ticks = m.def.raid ? RAID.phases.map((f) => `<b style="left:${f * 100}%"></b>`).join('') : '';
+      const name = m.def.raid ? `${m.def.name} · ${m.def.title}${r.raid?.phase ? ` · phase ${r.raid.phase}/3` : ''}` : m.def.name;
+      return `<div class="boss-bar ${m.def.raid ? 'raid' : m.tier === 3 ? 'titan' : ''}"><div class="nm"><span>${name}</span><span>${fmtNum(Math.max(0, m.hp))}</span></div><div class="tr"><i style="width:${(Math.max(0, m.hp) / m.maxHp) * 100}%"></i>${ticks}</div></div>`;
+    }).join('');
 
     if (this.bannerT > 0) {
       this.bannerT -= dt;
@@ -633,7 +653,7 @@ export class Hud {
       ctx.fillText(String(Math.ceil(r.bossWarn.at - t)), px, pz + 1);
     }
     const mk = r.pickups.market;
-    if (mk) {
+    if (mk && !mk.off) {
       const [mx, mz] = dot(mk.x, mk.z, 8, r.contracts > 0 ? `rgba(93,255,154,${0.7 + Math.sin(t * 5) * 0.3})` : '#3a2a50');
       ctx.fillStyle = r.contracts > 0 ? '#000' : '#c9b8e0';
       ctx.fillText('$', mx, mz + 1);
@@ -929,6 +949,7 @@ export class Hud {
   // ── end screen (solo, and the shared part of co-op) ─────
   showEnd(res, run) {
     const panel = this.$('end-panel');
+    const raid = run.raid;
     const dm = Object.entries(res.dmgBy).sort((a, b) => b[1] - a[1]);
     const total = dm.reduce((a, [, v]) => a + v, 0) || 1;
     const name = (id) => this.dmgSource(id, run.localSeat.hero);
@@ -940,11 +961,11 @@ export class Hud {
     const gear = (res.gear ?? []).map((g) => `<div class="reward">🎁 Gear drop! <b>${g.piece.icon} ${g.piece.name}</b> <span style="color:var(--muted);font-size:13px">${g.piece.slot} · ${g.set.icon} ${g.set.name} set</span><br><span style="color:var(--muted);font-size:13px">Wear it in the hideout's Gear tab.</span></div>`).join('');
     const lvl = res.levels > 0 ? ` — <b style="color:var(--gold)">LEVEL UP! ${res.before} → ${res.after}</b> (+${res.levels} talent point${res.levels > 1 ? 's' : ''})` : '';
     panel.innerHTML = `
-      <div class="end-head ${res.victory ? '' : 'lose'}"><h2>${res.evac ? 'Got Out Clean!' : res.victory ? 'Map Cleared!' : 'Busted!'}</h2>
-      <p style="color:var(--muted);margin:0">${res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
+      <div class="end-head ${res.victory ? '' : 'lose'}"><h2>${raid ? (res.victory ? 'Raid Cleared!' : raid.state === 'boss' ? 'Raid Failed' : 'Busted!') : res.evac ? 'Got Out Clean!' : res.victory ? 'Map Cleared!' : 'Busted!'}</h2>
+      <p style="color:var(--muted);margin:0">${raid ? (res.victory ? `The Warden is down. ${run.map.name} (${run.diff.name}) raid cleared.` : raid.state === 'boss' ? `The Warden won this one (phase ${raid.phase}/3). Learn the dance and come back.` : `${run.hero.name.split(' ')[0]} never got to the Warden.`) : res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
       ${res.outcome === 'hostLeft' ? '<p style="margin:4px 0 0">📡 The host left, so the run ended here. Your rewards so far are saved.</p>' : ''}
-      ${res.victory ? `<p style="margin:4px 0 0">${res.evac ? `🚁 Evacuated after ${fmtTime(res.overtime)} of overtime — <b style="color:var(--gold)">+25% hero XP & Rep</b>` : res.outcome === 'died' ? `💀 Lasted ${fmtTime(res.overtime)} after the clear, but missed the chopper (no evac bonus)` : 'Left without the chopper (no evac bonus)'}</p>` : ''}</div>
-      <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${run.titanKills}/${run.titans.length}<span>titans</span></div></div>
+      ${res.victory && !raid ? `<p style="margin:4px 0 0">${res.evac ? `🚁 Evacuated after ${fmtTime(res.overtime)} of overtime — <b style="color:var(--gold)">+25% hero XP & Rep</b>` : res.outcome === 'died' ? `💀 Lasted ${fmtTime(res.overtime)} after the clear, but missed the chopper (no evac bonus)` : 'Left without the chopper (no evac bonus)'}</p>` : ''}</div>
+      <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${raid ? `${res.victory ? '✓' : '✕'}<span>raid boss</span>` : `${run.titanKills}/${run.titans.length}<span>titans</span>`}</div></div>
       ${res.seats ? '' : `<div class="reward">⭐ +${res.heroXp} hero XP${lvl}</div>`}
       <div class="reward">🤝 +${res.rep} Rep <span style="color:var(--muted);font-size:13px">(account-wide — spend it in the hideout's Rep tab)</span></div>
       ${res.seats ? this.coopRewards(res) : `${gear}

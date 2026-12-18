@@ -19,6 +19,7 @@ import { Writer, Reader, toB64, fromB64 } from './bin.js';
 import { upgradeText } from '../game/stats.js';
 import { TIERS } from '../data/tiers.js';
 import { banishKind } from '../game/upgrades.js';
+import { TELE_LOOKS } from '../game/telegraphs.js';
 
 const TAU = Math.PI * 2;
 const cm = (v) => Math.round((v ?? 0) * 100);
@@ -31,7 +32,7 @@ export const TABLES = {
   // band: a deadband per dynamic field (crowded thugs jiggle a few cm and turn a few degrees every frame)
   mobs: { st: ['type', 'tier', 'scale100'], dy: ['x', 'z', 'y', 'facing', 'hp255', 'flags'], band: [3, 3, 3, 4, 0, 0] },
   pickups: { st: ['kind'], dy: ['x', 'z', 'y', 'v', 'pull'] }, // pull: seat + 1 it flies to (sent once; the guest flies it)
-  tele: { st: ['shape', 'a', 'b', 'angle100', 'delay100', 'color'], dy: ['x', 'z', 'y'] },
+  tele: { st: ['shape', 'a', 'b', 'angle100', 'delay100', 'color', 'look'], dy: ['x', 'z', 'y'] }, // look: TELE_LOOKS index
   objs: { st: ['cls', 'key', 'seat', 'size'], dy: ['x', 'z', 'angle', 'aux'] },
 };
 const ORDER = ['run', 'seats', 'mobs', 'pickups', 'tele', 'objs'];
@@ -117,7 +118,7 @@ export class SnapshotEncoder {
     out.tele = r.telegraphs.list.map((t) => {
       const sh = TELE_SHAPES.indexOf(t.shape);
       const [a, b] = t.shape === 'circle' ? [t.r, 0] : t.shape === 'donut' ? [t.inner, t.outer] : t.shape === 'cone' ? [t.len, t.arc] : [t.width, t.len];
-      return [this.idOf(t), [sh, cm(a), cm(b), Math.round((t.angle ?? 0) * 100), Math.round((t.delay ?? 0) * 100), this.str(t.color ?? '')],
+      return [this.idOf(t), [sh, cm(a), cm(b), Math.round((t.angle ?? 0) * 100), Math.round((t.delay ?? 0) * 100), this.str(t.color ?? ''), Math.max(0, TELE_LOOKS.indexOf(t.look ?? 'classic'))],
         [cm(t.g?.position.x ?? t.x), cm(t.g?.position.z ?? t.z), cm(t.y)]];
     });
     const C = r.combat, ob = [];
@@ -156,6 +157,7 @@ export class SnapshotEncoder {
       bw: r.bossWarn ? [cm(r.bossWarn.x), cm(r.bossWarn.z), Math.round(r.bossWarn.at)] : null,
       ti: r.titans.map((t) => [t.state, Math.round((t.stand ?? 0) * 10)]), cl: r.clearedAt == null ? null : Math.round(r.clearedAt),
       ev: ev ? [ev.state, cm(ev.x), cm(ev.z), Math.round((ev.board ?? 0) * 10)] : null, cc: r.chestCost(), evq: r.evacuating ? 1 : 0, bk: r.bossKills,
+      rd: r.raid ? r.raid.netState() : null, // raid: [state, boss phase] (game/raid.js)
     };
   }
 
