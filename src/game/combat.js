@@ -207,7 +207,9 @@ export class Combat {
     const color = o.color ?? ZONE_COLORS[o.kind] ?? '#888';
     const map = zoneTexture(o.kind);
     const mesh = new THREE.Mesh(this.zoneGeo, styleZoneMaterial(new THREE.MeshBasicMaterial({ color: map && o.kind === 'fire' ? '#ffffff' : color, map, transparent: true, opacity: 0.45, depthWrite: false }), color));
-    mesh.position.set(o.x, 0.07 + (this.zoneY = ((this.zoneY ?? 0) + 0.002) % 0.02), o.z);
+    // on maps with raised floors the patch lies on the level under it (the floor nearest the hero's height)
+    const fy = this.run.world.levels ? this.run.world.levelAt(o.x, o.z, (this.run.player?.y ?? 0) + 0.3) : 0;
+    mesh.position.set(o.x, fy + 0.07 + (this.zoneY = ((this.zoneY ?? 0) + 0.002) % 0.02), o.z);
     mesh.rotation.y = rand(0, TAU);
     mesh.scale.setScalar(o.r);
     mesh.renderOrder = 1;
@@ -517,7 +519,7 @@ export class Combat {
         const dx = zn.x - m.x, dz = zn.z - m.z, d = Math.hypot(dx, dz) || 1;
         if (d > 0.6) { m.x += (dx / d) * zn.pull * dt * (m.tier ? 0.4 : 1); m.z += (dz / d) * zn.pull * dt * (m.tier ? 0.4 : 1); }
       });
-      if (zn.follow) { zn.x = run.player.x; zn.z = run.player.z; zn.mesh.position.set(zn.x, 0.07, zn.z); }
+      if (zn.follow) { zn.x = run.player.x; zn.z = run.player.z; zn.mesh.position.set(zn.x, run.player.ground + 0.07, zn.z); }
       zn.onTick?.(zn, dt);
       if (zn.dps) {
         zn.tick -= dt;

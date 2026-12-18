@@ -12,8 +12,8 @@ hero is a baby with a criminal trope and one signature mechanic:
 | **Babyface Moretti** | The Professional | **Focus** (not getting hit, +crit) → **Deadeye**: 4 s of rapid guaranteed crits |
 | **Professor Pudding** | The Mad Scientist | **Eureka** (status reactions) → **EUREKA!**: +50% Recharge, every reaction MEGA |
 
-Each has 11–13 abilities, three 8-row talent trees and six 5-piece gear sets (one per
-map). The meter shows under your HP with what it's giving you right now; when it's full
+Each has 11–13 abilities, three 8-row talent trees and eight 5-piece gear sets (one per
+map, each built around one of their abilities). The meter shows under your HP with what it's giving you right now; when it's full
 it pulses **READY** and the signature move fires on its own (**Auto**, default) or when
 you press **Ⓨ / F / ★** (**Manual**, set in the pause menu). The hideout's **Kit** tab
 explains each hero: playstyle, meter, signature move, tips and good ability pairs.
@@ -44,7 +44,7 @@ Abilities fire on their own; you move, turn the camera and jump.
 Jumping clears ground telegraphs and enemy shots if timed right, and lands you on
 cars, dumpsters, crates, benches and slot machines, but it's not a safe spot: thugs hop
 up after you (anything up to 1.8 m; small critters a bit less). Buildings and shipping
-containers are too tall to hop. On maps with levels (The Heights) you walk up ramps
+containers are too tall to hop. On maps with levels (The Heights, The Quarry, The Colosseum) you walk up ramps
 and stairs onto decks and rooftops, walk under decks, and step off any ledge: there
 is no fall damage. Shots are 3D: bullets leave from your height (downward shots from chest height,
 so they clear the edge you stand on), tilt toward the thug they're flying at, only hit
@@ -268,7 +268,10 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   below the pairing rows, so you can reach them without taking talents for abilities
   your build doesn't use.
 - **Gear (per hero):** five slots (Hat, Mittens, Bib, Diaper, Booties). Every hero has
-  one 5-piece **set per map**, built around one of their playstyles. A map's Crime
+  one 5-piece **set per map**, each built around ONE of their abilities (no two sets
+  share one; about four abilities per hero have no set yet, so new maps bring new sets).
+  The 2-piece boosts the ability, the 3-piece changes how it works, the 5-piece is a
+  build-defining twist. Set bonuses never add crew helpers past the cap. A map's Crime
   Titans drop that map's pieces for the hero you're playing: on Normal titan 1 has a 25%
   chance at pieces 1–2, titan 2 25% at pieces 3–4, the final titan 35% at piece 5
   (always a piece you're missing). Harder difficulties multiply the chance: ×1.5 Hard,
@@ -276,7 +279,7 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   titan's capped at 100%). Each piece gives its slot's stat plus damage to the set's
   focus. Wearing **2, 3 or 5** pieces of a set turns on its bonuses (mix 2 + 3 from two
   sets for both partial bonuses); the 5-piece bonus is a unique mechanic (golden
-  bullets, permanent goons...). Upgrade tokens raise a piece Common → Legendary, which
+  bullets, human-cannonball goons, a free Ground Pound when you drop off a ledge...). Upgrade tokens raise a piece Common → Legendary, which
   scales its stats and, through the average rarity of the set, its set bonuses (up to ×2).
   The Gear tab is a grid of sets × slots; the Play tab shows which pieces each map's
   titans still owe you.
@@ -309,6 +312,38 @@ Elites have a crimson ring (crimson diamonds on the minimap); chests are gold bo
   Roster: pigeons (fly), hard hats, window washers (climb), transit cops, riveters
   (ranged), alley cats (climb), ironworkers. Boss: Inspector Plumb. Titans: Wrecking
   Ball Wanda (level 15), Union Boss Murphy (bribe 375), The Developer (final).
+
+- **The Quarry** (after The Heights): islands round a pit.
+  - Eight gravel **islands** 5 m up, split by deep cuts with sump water at their outer
+    ends and joined by **rope bridges**.
+  - A **pit** in the middle with a catwalk across it. The **haul ramp** on the south
+    side is the only way back up.
+  - **Shove** (`map.shove`): elite and boss hits knock you back hard (10 / 15 m/s), so
+    fighting at an island edge can put you in the pit, and it's a walk back.
+  - Spoil heaps, a crane and container stacks sit on the islands.
+
+  Roster: rats, gravel rats, alley cats, blasters (ranged), K9s,
+  quarrymen, riot cops. Boss: Foreman Gruff (the Shift Boss). Titans: Rocky Crusher (level 15), Dynamite
+  Dot (bribe 375, summons blasters), Big Digger (final, down in the pit, summons
+  quarrymen).
+- **The Colosseum** (after Casino Row): a big sand arena where everything comes to you.
+  - Thugs **spawn on a ring** around the arena (`map.spawnRing`) and pour in from every
+    side.
+  - Four tiers of seating step up to 4.8 m, with an aisle ramp on each side. The emperor's
+    box and the crowd sit above them.
+  - A raised dais in the centre. Pickups pull from **twice as far** (`map.pickupMul`).
+
+  Roster: lions, gladiators, peanut vendors (ranged), net throwers (ranged), bouncers,
+  praetorians. Boss: Mic Drop Mickey (the Ring Announcer). Titans: The Champ (level 15), Mama Leone
+  (kill a boss first, summons lions), The Promoter (final, summons praetorians).
+
+**Raised-floor maps** (`map.spawnTop`: The Quarry, The Colosseum):
+- Most thugs, chests, markets, altars and the hero spawn on the floor at their spot
+  (`world.standY`), and 75% of thugs spawn on your level.
+- Thugs pulled back by the leash respawn on your level.
+- The flow field treats a drop of more than 1.5 m as a wall, so thugs path round by the
+  bridges and ramps instead of walking off into the pit.
+- Props placed inside `world.onTop(h, fn)` stand on a raised floor.
 
 **Levels** (`world.js` `deck` / `ramp` / `roof` / `block`):
 - Colliders are solid from `y0` (0 for most) up to `h`.
@@ -369,14 +404,18 @@ died on.
 **Talents:** Trigger Man (guns → *Akimbo*, *Marked for Death*), Racketeering (buy-ins,
 shakedowns and fear → *Untouchable*, *The Vig*), Family Business (the crew → *The
 Godfather*, *Family Reunion*).
-**Gear sets:** The Don's Finest (Little Italy, Snub-Nose: golden bullets), Dockworkers'
-Union (The Docks, Protection Racket), High Roller (Casino Row, Make It Rain scales with
-gold), Tong Enforcer (Chinatown, Make an Example fires a ring of bullets), Carnival Crew
-(Coney Island, two permanent goons), Penthouse Suite (The Heights, Chicago Typewriter:
-bonus damage to thugs on a level below you). Every hero's The Heights set has a
-5-piece bonus against thugs below you: Ironworker (Tony), Demolition Crew (Boom-Boom),
-Rooftop Runner (Lucy), Overwatch (Babyface) and Rooftop Observatory (Professor
-Pudding).
+**Gear sets** (one ability each): The Don's Finest (Little Italy, Snub-Nose: golden
+bullets), Dockworkers' Union (The Docks, Protection Racket), High Roller (Casino Row,
+Make It Rain scales with gold), Tong Enforcer (Chinatown, Make an Example fires a ring
+of bullets), Carnival Crew (Coney Island, Hired Goon: goons bat thugs into walls, and
+the bodies they drop get fired at the next thug), Penthouse Suite (The Heights, Chicago
+Typewriter fires faster from up high), Concrete Pour (The Quarry, Cement Shoes: thugs
+that die in the cement are sealed in a block that bursts), Chariot Race (The Colosseum,
+Drive-By: +1 car and a Victory Lap). Other heroes' Quarry / Colosseum sets: Rubble
+Rouser (Bottle Smash) / Crowd Pleaser (Clap Back) for Tony; Blasting Crew (C4) / Grand
+Finale (The Big One) for Boom-Boom; Gravel Pit (Caltrops) / Arena Duelist (Shadow Step)
+for Lucy; Rock Salt (Sawed-Off) / Spotlight (Flashbang) for Babyface; Sinkhole (Pocket
+Black Hole) / Bubble Dome (Cryo Field) for Professor Pudding.
 
 ## Code map
 
@@ -442,6 +481,7 @@ thugrats.exportGLB('lenny')     // download a model for Blender
 thugrats.Save.wipe()            // reset progress
 thugrats.p2()                   // co-op without a second pad: "Add player 2" with player 2 on IJKL
 thugrats.smoke({compare: true, coop: true})   // seeded headless runs vs. docs/coop-baseline.json
+thugrats.smoke({specs: [{hero: 'tony', map: 'the_quarry', god: true}]})   // custom specs (net: true for online)
 thugrats.raid.play(0)  thugrats.raid.skip(5)  thugrats.raid.hurt(0.4)   // raids (see Raids)
 thugrats.raidLab({hero: 'prof', god: true})   // headless raid with a dodging bot: fight length, boss DPS
 ```

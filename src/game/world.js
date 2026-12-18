@@ -59,6 +59,7 @@ export class World {
     const th = (this.th = map.theme);
     this.rnd = mulberry32(map.id.length * 977 + map.name.charCodeAt(0));
     this.seed = 1;
+    this.propY = 0; // base height for prop() (onTop)
     this.gparts = [];
     this.bparts = [];
     this.pparts = [];
@@ -313,8 +314,15 @@ export class World {
     this.bparts.push(PROPS.neon(neon, '#140a1c', d * 0.6, 4, h * 0.6).rotateY(Math.PI / 2).translate(face + (x < 0 ? 0.5 : -0.5), 0, z));
   }
 
+  /** Build props on top of a level at height h (islands, tiers): fn() runs with prop() lifted to h. */
+  onTop(h, fn) {
+    const was = this.propY;
+    this.propY = h;
+    try { fn(); } finally { this.propY = was; }
+  }
+
   crane(x, z) {
-    this.pparts.push(PROPS.crane().translate(x, 0, z));
+    this.pparts.push(PROPS.crane().translate(x, this.propY, z));
     for (const [dx, dz] of [[-5, -3], [5, -3], [-5, 3], [5, 3]]) this.circles.push({ x: x + dx, z: z + dz, r: 0.6, h: 99 });
   }
 
@@ -406,10 +414,11 @@ export class World {
     if (kind === 'container' && args[1]) {
       geo = mergeGeometries([PROPS.container(args[0]), PROPS.container(args[0] === '#2c6bb8' ? '#c8a020' : '#2c6bb8').translate(0, 3, 0)]);
     } else geo = PROPS[kind](...args);
-    this.pparts.push(geo.rotateY(rot).translate(x, 0, z));
+    const by = this.propY; // props set on a raised island / tier (see onTop)
+    this.pparts.push(geo.rotateY(rot).translate(x, by, z));
     if (c) {
       const [hw, hd] = Math.round(rot / (Math.PI / 2)) % 2 ? [c[1], c[0]] : c;
-      const h = kind === 'container' && args[1] ? 6 : c[2];
+      const h = (kind === 'container' && args[1] ? 6 : c[2]) + (c[2] >= 99 ? 0 : by);
       if (c[3] === 'rect') this.rects.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd, h, kind: 'prop' });
       else this.circles.push({ x, z, r: Math.max(hw, hd), h });
     }
@@ -435,26 +444,28 @@ export class World {
   buildAltars(map) {
     this.altars = map.titans.map((t, i) => {
       const mesh = new THREE.Mesh(PROPS.altar(['#b14cff', '#ff4fd8', '#ff9a1f'][i % 3]), MATS.flat);
-      mesh.position.set(t.pos[0], 0, t.pos[1]);
+      const y = this.standY(t.pos[0], t.pos[1]); // altars up on an island / tier sit on its top
+      mesh.position.set(t.pos[0], y, t.pos[1]);
       this.group.add(mesh);
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 40, 16, 1, true),
         new THREE.MeshBasicMaterial({ color: '#c08cff', transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide }));
-      beam.position.set(t.pos[0], 20, t.pos[1]);
+      beam.position.set(t.pos[0], y + 20, t.pos[1]);
       this.group.add(beam);
       const fill = new THREE.Mesh(new THREE.CircleGeometry(3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.5, depthWrite: false }));
-      fill.position.set(t.pos[0], 0.3, t.pos[1]);
+      fill.position.set(t.pos[0], y + 0.3, t.pos[1]);
       fill.scale.setScalar(0.001);
       this.group.add(fill);
-      return { mesh, beam, fill };
+      return { mesh, beam, fill, y };
     });
     for (const [x, z] of map.bossSpawns) {
+      const y = this.standY(x, z);
       const pad = new THREE.Mesh(paint(new THREE.CylinderGeometry(2.2, 2.4, 0.12, 10), (q) => (Math.hypot(q.x, q.z) > 1.7 ? C('#d8c04a') : C('#5a5a62'))), MATS.flat);
-      pad.position.set(x, 0.06, z);
+      pad.position.set(x, y + 0.06, z);
       this.group.add(pad);
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2 + 0.4;
         const bar = new THREE.Mesh(paint(new THREE.BoxGeometry(1.4, 0.5, 0.15).translate(0, 0.45, 0), (p) => (Math.floor((p.x + 0.7) * 2.5) % 2 ? C('#f2f2f2') : C('#e23a2a'))), MATS.flat);
-        bar.position.set(x + Math.sin(a) * 3.2, 0, z + Math.cos(a) * 3.2);
+        bar.position.set(x + Math.sin(a) * 3.2, y, z + Math.cos(a) * 3.2);
         bar.rotation.y = a;
         this.group.add(bar);
       }
@@ -478,14 +489,30 @@ export class World {
     return true;
   }
 
-  /** Nearest free spot to (x, z), spiralling outwards (falls back to (x, z)). */
-  freeSpot(x, z, pad = 1) {
-    if (this.freeAt(x, z, pad)) return [x, z];
+  /**
+   * Like freeAt, but up on a raised floor (island, tier, rooftop): (x, z) stands on a level
+   * (standY > 0), the whole pad is on that same level and nothing taller sits within it.
+   */
+  freeTopAt(x, z, pad = 1) {
+    const lim = this.half - 3;
+    if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
+    const y = this.standY(x, z);
+    if (y <= 0) return false;
+    for (const [dx, dz] of [[-pad, -pad], [pad, -pad], [-pad, pad], [pad, pad]]) if (Math.abs(this.standY(x + dx, z + dz) - y) > 0.05) return false;
+    if (this.solidAt(x, z, pad, y + 0.3)) return false;
+    for (const c of this.circles) if (c.h > y + 0.3 && Math.hypot(x - c.x, z - c.z) < c.r + pad) return false;
+    return true;
+  }
+
+  /** Nearest free spot to (x, z), spiralling outwards (falls back to (x, z)). y > 0: on that raised floor (freeTopAt). */
+  freeSpot(x, z, pad = 1, y = 0) {
+    const ok = y > 0.3 ? (px, pz) => this.freeTopAt(px, pz, pad) && Math.abs(this.standY(px, pz) - y) < 0.3 : (px, pz) => this.freeAt(px, pz, pad);
+    if (ok(x, z)) return [x, z];
     for (let r = 1; r < 30; r += 0.75) {
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2 + r;
         const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
-        if (this.freeAt(px, pz, pad)) return [px, pz];
+        if (ok(px, pz)) return [px, pz];
       }
     }
     return [x, z];
@@ -553,6 +580,17 @@ export class World {
       if (top <= lim && top > g) g = top;
     }
     return g;
+  }
+
+  /**
+   * Where something dropped at (x, z) stands: the street, or (when the street there is
+   * inside a raised block / rooftop / island) the top of that level if there's room on it.
+   * Used for spawns, altars and boss pads on maps whose floors sit up on levels.
+   */
+  standY(x, z) {
+    if (!this.levels || !this.solidAt(x, z, 0)) return 0;
+    const lv = this.levelAt(x, z, 99);
+    return lv > 0 && !this.solidAt(x, z, 0, lv + 0.7) ? lv : 0;
   }
 
   /** Is (x, z) on a ramp? (mobs walk up ramps instead of hopping them) */

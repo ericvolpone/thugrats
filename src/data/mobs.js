@@ -48,6 +48,20 @@ export const MOBS = {
     ranged: { dmg: 9, range: 13, cd: 2.4, speed: 13, keep: 9, color: '#c8c8d0', size: 0.22 } },
   ironworker: { name: 'Ironworker', model: 'ironworker', speed: 2.6, hp: 130, dmg: 19, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35 },
 
+  // The Quarry
+  quarryman: { name: 'Quarryman', model: 'quarryman', speed: 2.7, hp: 125, dmg: 18, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35 },
+  blaster: { name: 'Blaster', model: 'blaster', speed: 3.2, hp: 28, dmg: 6, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.22,
+    ranged: { dmg: 10, range: 13, cd: 2.6, speed: 11, keep: 9, color: '#ff6a2a', size: 0.3 } },
+  gravel_rat: { name: 'Gravel Rat', model: 'gravel_rat', speed: 3.6, hp: 30, dmg: 9, atkCd: 1.2, reach: 0.6, radius: 0.55, xp: 2, gold: 0.15 },
+  // The Colosseum
+  gladiator: { name: 'Gladiator', model: 'gladiator', speed: 3.4, hp: 40, dmg: 10, atkCd: 1.1, reach: 0.7, radius: 0.6, xp: 2, gold: 0.17, armor: 0.1 },
+  net_thrower: { name: 'Net Thrower', model: 'net_thrower', speed: 3.3, hp: 28, dmg: 6, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.22,
+    ranged: { dmg: 8, range: 12, cd: 2.4, speed: 12, keep: 9, color: '#e8e0c8', size: 0.32 } },
+  lion: { name: 'Arena Lion', h: 1.0, model: 'lion', speed: 6.2, hp: 16, dmg: 6, atkCd: 0.8, reach: 0.5, radius: 0.55, xp: 2, gold: 0.1 },
+  peanut_vendor: { name: 'Peanut Vendor', model: 'peanut_vendor', speed: 3.0, hp: 24, dmg: 5, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.25,
+    ranged: { dmg: 6, range: 12, cd: 2.2, speed: 14, keep: 9, color: '#c8904a', size: 0.2, spread: 3 } },
+  champion_guard: { name: 'Praetorian', model: 'champion_guard', speed: 2.5, hp: 145, dmg: 19, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35, armor: 0.25 },
+
   security: { name: 'Casino Security', model: 'security', speed: 3.8, hp: 38, dmg: 10, atkCd: 1.1, reach: 0.6, radius: 0.6, xp: 2, gold: 0.18 },
 };
 
@@ -97,7 +111,74 @@ export const BOSSES = {
     ],
   },
 
+  shift_boss: {
+    name: 'Foreman Gruff', title: 'Shift Boss', model: 'shift_boss', scale: 1.9, hp: 2100, dmg: 25, speed: 3.2, radius: 1.2,
+    mechanics: [
+      { type: 'charge', cd: 7, length: 18, width: 2.8, delay: 1.0, dmg: 30 },
+      { type: 'slam', cd: 6, radius: 3.6, delay: 1.2, dmg: 28 },
+    ],
+  },
+  the_announcer: {
+    name: 'Mic Drop Mickey', title: 'Ring Announcer', model: 'the_announcer', scale: 1.9, hp: 2200, dmg: 25, speed: 3.3, radius: 1.2,
+    mechanics: [
+      { type: 'nova', cd: 6, count: 16, dmg: 13, speed: 9, color: '#f2d23a' },
+      { type: 'cone', cd: 7, angle: 70, length: 11, delay: 1.0, dmg: 30 },
+    ],
+  },
+
   // ── Titans ──
+  // The Quarry (map.shove: their hits knock you back, maybe into the pit)
+  rock_crusher: {
+    name: 'Rocky Crusher', title: 'The Rock Crusher', model: 'rock_crusher', scale: 3.0, hp: 11000, dmg: 32, speed: 2.8, radius: 2, titan: true,
+    mechanics: [
+      { type: 'rain', cd: 7, count: 9, radius: 2.6, area: 11, delay: 1.5, dmg: 30, label: 'Rockfall' },
+      { type: 'slam', cd: 6, radius: 4.4, delay: 1.3, dmg: 36 },
+      { type: 'charge', cd: 10, length: 20, width: 3, delay: 1.1, dmg: 36 },
+    ],
+  },
+  dynamite_dot: {
+    name: 'Dynamite Dot', title: 'Blasting Crew', model: 'dynamite_dot', scale: 2.8, hp: 12500, dmg: 33, speed: 3.3, radius: 1.8, titan: true,
+    mechanics: [
+      { type: 'rain', cd: 6, count: 7, radius: 3, area: 12, delay: 1.6, dmg: 32, label: 'Charges Set' },
+      { type: 'nova', cd: 8, count: 18, dmg: 14, speed: 10, color: '#ff6a2a' },
+      { type: 'summon', cd: 15, mob: 'blaster', count: 6 },
+    ],
+  },
+  the_excavator: {
+    name: 'Big Digger', title: 'Owns the Hole', model: 'the_excavator', scale: 3.5, hp: 25000, dmg: 42, speed: 2.8, radius: 2.3, titan: true, final: true,
+    mechanics: [
+      { type: 'donut', cd: 11, inner: 4.5, outer: 14, delay: 1.7, dmg: 44 },
+      { type: 'charge', cd: 8, length: 24, width: 3.4, delay: 1.1, dmg: 42 },
+      { type: 'cross', cd: 9, length: 26, width: 3, delay: 1.4, dmg: 40 },
+      { type: 'summon', cd: 17, mob: 'quarryman', count: 4 },
+    ],
+  },
+  // The Colosseum
+  the_champion: {
+    name: 'The Champ', title: 'Undefeated', model: 'the_champion', scale: 3.0, hp: 11500, dmg: 33, speed: 3.4, radius: 1.9, titan: true,
+    mechanics: [
+      { type: 'charge', cd: 7, length: 24, width: 3, delay: 1.0, dmg: 38 },
+      { type: 'cone', cd: 6, angle: 90, length: 12, delay: 1.0, dmg: 36 },
+      { type: 'slam', cd: 8, radius: 4, delay: 1.3, dmg: 34, count: 3, spread: 5 },
+    ],
+  },
+  beast_master: {
+    name: 'Mama Leone', title: 'Beast Master', model: 'beast_master', scale: 2.9, hp: 12500, dmg: 32, speed: 3.1, radius: 1.9, titan: true,
+    mechanics: [
+      { type: 'summon', cd: 12, mob: 'lion', count: 10 },
+      { type: 'nova', cd: 7, count: 18, dmg: 14, speed: 10, color: '#e8a040' },
+      { type: 'rain', cd: 9, count: 8, radius: 2.4, area: 11, delay: 1.4, dmg: 30, label: 'Thrown Meat' },
+    ],
+  },
+  the_promoter: {
+    name: 'The Promoter', title: 'Thumbs Down', model: 'the_promoter', scale: 3.5, hp: 25000, dmg: 42, speed: 2.9, radius: 2.3, titan: true, final: true,
+    mechanics: [
+      { type: 'donut', cd: 11, inner: 4.5, outer: 14, delay: 1.7, dmg: 44 },
+      { type: 'cross', cd: 8, length: 30, width: 3, delay: 1.3, dmg: 42 },
+      { type: 'barrage', cd: 4.5, count: 8, dmg: 14, speed: 18, spread: 0.8, color: '#f2d23a' },
+      { type: 'summon', cd: 16, mob: 'champion_guard', count: 4 },
+    ],
+  },
   food_critic: {
     name: 'Anton Grumble', title: 'The Food Critic', model: 'food_critic', scale: 3.0, hp: 10000, dmg: 30, speed: 2.8, radius: 2, titan: true,
     mechanics: [

@@ -7,6 +7,8 @@
  *   await thugrats.smoke({save: true})     ...and write them to docs/coop-baseline.json (dev server only)
  *   await thugrats.smoke({download: true}) ...or download them as coop-baseline.json
  *   await thugrats.smoke({only: [0, 3]})   just some of the runs (by index)
+ *   await thugrats.smoke({specs: [{hero: 'tony', hero2: 'prof', map: 'the_quarry', diff: 'normal', secs: 180, god: true, seed: 9}]})
+ *                                          any runs you like (also with net: true, as NET_RUNS-style specs)
  *
  * Every run: Math.random is a seeded PRNG (swapped in only while the run steps,
  * restored in a finally), fixed step 1/30, a fresh in-memory profile (no talents,
@@ -17,6 +19,7 @@
 import { heroById } from '../heroes/index.js';
 import { mapById, DIFFICULTIES } from '../data/maps.js';
 import { Run } from '../game/run.js';
+import { FlowField } from '../game/flow.js';
 import { Save } from '../save.js';
 import { silenceSfx } from '../audio.js';
 import { mobGeometry, propGeometry } from '../assets/models.js';
@@ -113,6 +116,19 @@ export const freshProfile = () => ({
 const noop = () => {};
 export const stubUi = () => new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : noop) });
 
+/**
+ * Maps with raised floors (map.spawnTop: islands, tiers): walking straight at a target up on
+ * another island just drops you in the pit. The bot keeps its own flow field seeded at the
+ * target (the mobs' pathing, flow.js) and follows it instead. Null = walk straight.
+ */
+function levelRoute(st, world, px, pz, py, tx, tz) {
+  if (!world.map.spawnTop || Math.hypot(tx - px, tz - pz) < 3) return null;
+  st.ff ??= new FlowField(world);
+  st.ff.t = 0;
+  st.ff.update(1, tx, tz, world.standY(tx, tz));
+  return st.ff.dir(px, pz, py);
+}
+
 /** Bot controls: walk to a ready titan altar, else the nearest pickup, else a slow circle,
  *  while stepping away from thugs that get close. Stuck against a wall for a second:
  *  sidestep (alternating sides) and hop for a moment. */
@@ -140,6 +156,8 @@ function botInput(getRun) {
     let dx = tx - p.x, dz = tz - p.z;
     let len = Math.hypot(dx, dz);
     if (len > 0.3) { dx /= len; dz /= len; } else { dx = 0; dz = 0; }
+    const f = levelRoute(st, r.world, p.x, p.z, p.grounded ? p.y : p.ground, tx, tz);
+    if (f) { dx = f.x; dz = f.z; }
     // stuck check, once a second
     if (r.time >= st.sampleT + 1) {
       if (len > 2 && Math.hypot(p.x - st.sx, p.z - st.sz) < 1 && r.time >= st.detourUntil) {
@@ -331,7 +349,7 @@ async function smokeRun(spec, opts = {}) {
 }
 
 /** A fake guest's bot: the coop bot's rules, but it sees only its decoded snapshots. */
-function guestBot(g, map) {
+function guestBot(g, map, world) {
   const st = { sx: 0, sz: 0, sampleT: 0, detourUntil: -1, side: 1 };
   return () => {
     const me = g.me(), R = g.dec.runState();
@@ -352,6 +370,8 @@ function guestBot(g, map) {
     }
     let dx = tx - me.x, dz = tz - me.z, len = Math.hypot(dx, dz);
     if (len > 0.3) { dx /= len; dz /= len; } else { dx = 0; dz = 0; }
+    const f = world && levelRoute(st, world, me.x, me.z, me.y ?? 0, tx, tz);
+    if (f) { dx = f.x; dz = f.z; }
     if (time >= st.sampleT + 1) {
       if (len > 2 && Math.hypot(me.x - st.sx, me.z - st.sz) < 1 && time >= st.detourUntil) { st.detourUntil = time + 1.5; st.side = -st.side; }
       st.sx = me.x; st.sz = me.z; st.sampleT = time;
@@ -416,7 +436,7 @@ async function netSmokeRun(spec, lag = null) {
     } finally { Math.random = realRandom; }
     gts.forEach((t, gi) => {
       const g = new NetGuest(t, { hostId: 'host', log: false });
-      g.bot = guestBot(g, map);
+      g.bot = guestBot(g, map, r.world);
       g.plan = BUILDS[spec.guests[gi]];
       g.lastAct = -99;
       g.onSnap = (msg) => {
@@ -699,12 +719,13 @@ export async function smoke(opts = {}) {
   const started = performance.now();
   warmCaches();
   // coop: true adds the 2-seat runs, coop: 'only' runs just those
-  const set = opts.coop === 'only' ? [] : SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
+  // specs: [...] runs just these (any map, e.g. {hero, hero2?, map: 'the_quarry', ...}); with net: true, net-run specs
+  const set = opts.specs && !opts.net ? opts.specs : opts.coop === 'only' ? [] : SMOKE_RUNS.filter((_, i) => !opts.only || opts.only.includes(i));
   const results = [], coop = [];
   if (opts.net) {
     // online: just the net runs (host + fake guests over the loopback)
     const net = [];
-    for (const spec of NET_RUNS) {
+    for (const spec of opts.specs ?? NET_RUNS) {
       // lag: true → a bad connection (120 ± 30 ms, 2% of messages lost); lag: {delay, jitter, loss} to pick
       const o = await netSmokeRun(spec, opts.lag === true ? { delay: 120, jitter: 30, loss: 0.02 } : opts.lag || null);
       net.push(o);
@@ -718,7 +739,7 @@ export async function smoke(opts = {}) {
     window.__smoke = report;
     return report;
   }
-  for (const spec of [...set, ...(opts.coop ? COOP_RUNS : [])]) {
+  for (const spec of [...set, ...(opts.coop && !opts.specs ? COOP_RUNS : [])]) {
     const o = await smokeRun(spec, opts);
     (spec.hero2 ? coop : results).push(o);
     console.log(`[smoke] ${o.name}: ${o.fails.length ? `FAIL ${o.fails.join(' | ')}` : 'ok'}`);

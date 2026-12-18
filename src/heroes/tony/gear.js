@@ -1,8 +1,8 @@
-import { nova, chill, slamOnWall } from '../common.js';
+import { nova, chill, slamOnWall, stackBuff } from '../common.js';
 
 /**
- * Tony's gear sets: one per map, dropped by that map's Crime Titans (see
- * data/gear.js). Bonuses at 2 / 3 / 5 pieces worn; k (×1 → ×2) grows with the
+ * Tony's gear sets: one per map, each built around one ability, dropped by that
+ * map's Crime Titans (see data/gear.js). Bonuses at 2 / 3 / 5 pieces worn; k (×1 → ×2) grows with the
  * average tier of the pieces you wear from the set.
  */
 const r = (v) => Math.round(v);
@@ -26,6 +26,30 @@ function dragonDance(run, k) {
       a.inc.area = (a.inc.area ?? 0) + want - b.on;
       b.on = want;
       if (b.m > 0.5 && Math.random() < dt * 12) rr.fx.burst(rr.player.x, 0.6, rr.player.z, '#ff4a2a', 1, 2, 0.4, 0.7, -2);
+    },
+  };
+}
+
+/**
+ * Top Rope (Ironworker 5): a hidden, never-ending buff that watches Tony's feet. Leaving a
+ * floor and landing on one 1.5m+ lower fires a free Ground Pound (the amp gives it the bonus).
+ */
+function topRope(run) {
+  if (run.buffs._tonyTopRope) return;
+  run.buffs._tonyTopRope = {
+    t: Infinity, max: Infinity, air: false, from: 0, last: 0, next: 0,
+    stats: (s, b, rr) => {
+      const p = rr.player;
+      // the floor he last stood on (not p.ground: past the ledge that's already the floor below)
+      if (!p.grounded) { if (!b.air) { b.air = true; b.from = b.last; } return; }
+      b.last = p.y;
+      if (!b.air) return;
+      b.air = false;
+      const a = rr.abilityById('ground_pound');
+      if (!a || p.dead || b.from - p.y < 1.5 || rr.time < b.next) return;
+      b.next = rr.time + 1;
+      rr.counters.tonyTopRope = rr.time + 0.2;
+      rr.later(0, () => { if (!p.dead && rr.mobs.count(p.x, p.z, a.stat('area'))) a.def.fire(rr, a); });
     },
   };
 }
@@ -55,14 +79,16 @@ export const TONY_GEAR = [
     },
   },
   {
-    id: 'bouncer', map: 'casino_row', name: 'The Bouncer', icon: '🕴️', focus: 'clap_back', focusName: 'Clap Back',
+    // (focus moved from Clap Back to Iron Belly: the set was always about the belly; Clap Back has its own set now)
+    id: 'bouncer', map: 'casino_row', name: 'The Bouncer', icon: '🕴️', focus: 'iron_belly', focusName: 'Iron Belly', focusStat: 'power',
     pieces: ['Velvet Rope Cap', 'No-Entry Mittens', 'Guest-List Bib', 'Doorman\'s Diaper', 'Kick-Out Booties'],
     bonus: {
       2: { desc: (k) => `Iron Belly shields for +${r(30 * k)}% and recharges ${r(15 * k)}% faster.`,
         apply: (c, k) => { c.abil('iron_belly', 'power', 'pct', 30 * k); c.abil('iron_belly', 'cooldown', 'pct', 15 * k); } },
-      3: { desc: () => 'Iron Belly flexes with a small Clap Back (needs Clap Back: 50% of its damage, area and stun).',
-        apply: (c) => c.link('iron_belly', 'clap_back', 'fire', 1, (run, p) => {
-          nova(run, p, { r: p.stat('area') * 0.5, dmg: p.stat('damage') * 0.5, knock: 3, root: p.stat('duration') * 0.5, color: '#fff6a0' });
+      3: { desc: () => 'Belly Bump: every Iron Belly flex bumps everything within 4m away, stunned 0.8s, for damage equal to the shield (wall slams hit again).',
+        apply: (c) => c.link('iron_belly', null, 'fire', 1, (run, p, ev) => {
+          const a = ev.src, dmg = a.stat('power');
+          nova(run, a, { r: 4, dmg, knock: 7, root: 0.8, color: '#fff6a0', onHit: (m) => slamOnWall(run, m, a, dmg) });
         }, { icd: 0 }) },
       5: { desc: (k) => `Running a Tab: ${r(40 * k)}% of all damage you take goes on the tab. When it reaches 10% of your max HP, Tony throws everyone out: a shockwave (radius 7) for 5× the tab, stunning 1s (anyone thrown into a wall takes another 2× the tab), and heals 25% of it.`,
         apply: (c, k) => c.link('*', null, 'hurt', 1, (run, p, ev) => {
@@ -100,8 +126,11 @@ export const TONY_GEAR = [
     bonus: {
       2: { desc: (k) => `Bull Rush gets +${r(20 * k)}% Recharge Rate and charges ${r(15 * k)}% farther.`,
         apply: (c, k) => { c.abil('bull_rush', 'cooldown', 'pct', 20 * k); c.abil('bull_rush', 'range', 'pct', 15 * k); } },
-      3: { desc: () => 'Bull Rush stuns everyone it bowls over for 0.6s. Ground Pound has +20% area and cracks the street: a slowing, damaging rubble patch for 3s.',
-        apply: (c) => { c.flag('tonyRushStun', 0.6); c.abil('ground_pound', 'area', 'pct', 20); c.flag('tonyQuake', true); } },
+      3: { desc: () => 'Stampede: Bull Rush stuns everyone it bowls over for 0.6s, and every thug it bowls over takes 0.3s off its cooldown.',
+        apply: (c) => {
+          c.flag('tonyRushStun', 0.6);
+          c.link('bull_rush', null, 'hit', 1, (run, p, ev) => { ev.src.cd = Math.max(0, ev.src.cd - 0.3); }, { icd: 0 });
+        } },
       5: { desc: (k) => `Bull Rush cracks the street: its path becomes a quake trail for 3s that slows by 40% and deals ${r(25 * k)}% of Bull Rush's damage per second.`,
         apply: (c, k) => c.flag('tonyQuakeTrail', 0.25 * k) },
     },
@@ -112,8 +141,49 @@ export const TONY_GEAR = [
     bonus: {
       2: { desc: (k) => `Ground Pound +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('ground_pound', 'damage', 'pct', 25 * k) },
       3: { desc: () => 'Ground Pound shakes a 25% bigger area.', apply: (c) => c.abil('ground_pound', 'area', 'pct', 25) },
-      5: { desc: (k) => `Top Rope: melee hits deal +${r(40 * k)}% damage while you're in the air or to thugs on a level below you.`,
-        apply: (c, k) => c.amp((run, m, a) => (a?.def?.tags?.includes('melee') && (!run.player.grounded || run.player.y - (m.y ?? 0) > 1.5) ? 0.4 * k : 0)) },
+      5: { desc: (k) => `Top Rope: drop 1.5m+ off a ledge (a roof, a deck, an island) next to thugs and you land in a free Ground Pound with +${r(50 * k)}% damage, and the street cracks into rubble (slows, hurts) for 3s.`,
+        apply: (c, k) => {
+          c.flag('tonyQuake', true);
+          c.link('ground_pound', null, 'fire', 1, (run) => topRope(run), { icd: 1 });
+          c.amp((run, m, a) => (a?.def?.id === 'ground_pound' && run.time < (run.counters.tonyTopRope ?? -1) ? 0.5 * k : 0));
+        } },
+    },
+  },
+  {
+    id: 'rubble_rouser', map: 'the_quarry', name: 'Rubble Rouser', icon: '🪨', focus: 'bottle', focusName: 'Bottle Smash',
+    pieces: ['Dust-Mask Bonnet', 'Gravel Mittens', 'Grit Bib', 'Sandbag Diaper', 'Scree Booties'],
+    bonus: {
+      2: { desc: (k) => `Bottle Smash +${r(25 * k)}% damage and +2 shards.`,
+        apply: (c, k) => { c.abil('bottle', 'damage', 'pct', 25 * k); c.abil('bottle', 'count', 'add', 2); } },
+      3: { desc: () => 'Broken Glass: every Bottle Smash leaves a patch of glass for 3s that slows thugs by 30% and cuts them (25% of its damage per second).',
+        apply: (c) => c.link('bottle', null, 'explode', 1, (run, p, ev) => run.zone({ x: ev.x, z: ev.z, r: ev.r, life: 3, dps: ev.src.stat('damage') * 0.25, slow: 0.3, kind: 'glass', ability: ev.src }), { icd: 0 }) },
+      5: { desc: (k) => `Rockslide: every 3rd Bottle Smash is a boulder: twice the size, ×${(2.5 * k).toFixed(1)} damage, and it stuns everything it lands on for 0.8s.`,
+        apply: (c, k) => c.link('bottle', null, 'fire', 1, (run, p, ev) => {
+          const cn = run.counters;
+          cn.tonyRock = (cn.tonyRock ?? 0) + 1;
+          if (cn.tonyRock % 3 || ev.x == null) return;
+          const a = ev.src, x = ev.x, z = ev.z;
+          run.later(0.55, () => {
+            nova(run, a, { x, z, r: a.stat('area') * 2, dmg: a.stat('damage') * 2.5 * k, knock: 6, root: 0.8, color: '#8a7e6a' });
+            run.fx.burst(x, 0.4, z, '#8a7e6a', 18, 6);
+            run.shake(0.2);
+          });
+        }, { icd: 0 }) },
+    },
+  },
+  {
+    id: 'crowd_pleaser', map: 'the_colosseum', name: 'Crowd Pleaser', icon: '👏', focus: 'clap_back', focusName: 'Clap Back', focusStat: 'area',
+    pieces: ['Champion Belt Cap', 'Taped Mittens', 'Sweat-Towel Bib', 'Satin-Trunks Diaper', 'Ring Booties'],
+    bonus: {
+      2: { desc: (k) => `Clap Back +${r(25 * k)}% area and +${r(20 * k)}% Recharge Rate.`,
+        apply: (c, k) => { c.abil('clap_back', 'area', 'pct', 25 * k); c.abil('clap_back', 'cooldown', 'pct', 20 * k); } },
+      3: { desc: () => 'Encore: every Clap Back claps twice. The second clap comes 0.5s later at 60% damage and half the stun.',
+        apply: (c) => c.link('clap_back', null, 'fire', 1, (run, p, ev) => {
+          const a = ev.src;
+          run.later(0.5, () => { if (!run.player.dead) nova(run, a, { r: a.stat('area'), dmg: a.stat('damage') * 0.6, knock: 2, root: a.stat('duration') * 0.5, color: '#fff6a0' }); });
+        }, { icd: 0 }) },
+      5: { desc: (k) => `The Crowd Goes Wild: every thug a Clap Back stuns pumps you up for 6s: +${(3 * k).toFixed(1)}% damage and +1% move speed per thug, up to 15.`,
+        apply: (c, k) => c.link('clap_back', null, 'hit', 1, (run) => stackBuff(run, '_tonyCrowd', 6, 15, (s, n) => { s.dmg += 0.03 * k * n; s.speedPct += 0.01 * n; }), { icd: 0 }) },
     },
   },
 ];

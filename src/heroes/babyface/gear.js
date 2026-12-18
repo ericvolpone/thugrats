@@ -1,9 +1,12 @@
+import { chill, stackBuff } from '../common.js';
+import { spotted, gainFocus } from './abilities.js';
+
 /** Is this thug on the Hit List right now? (abilities.js sets m.listedUntil when run.flags.listMark is on) */
 const listed = (run, m) => m.listedUntil > run.time;
 
 /**
- * Babyface's gear sets: one per map, dropped by that map's Crime Titans (see
- * data/gear.js). Bonuses at 2 / 3 / 5 pieces worn; k (×1 → ×2) grows with the
+ * Babyface's gear sets: one per map, each built around one ability, dropped by
+ * that map's Crime Titans (see data/gear.js). Bonuses at 2 / 3 / 5 pieces worn; k (×1 → ×2) grows with the
  * average tier of the pieces you wear from the set.
  */
 const r = (v) => Math.round(v);
@@ -54,10 +57,10 @@ export const BABYFACE_GEAR = [
     id: 'tea_house', map: 'chinatown', name: 'Tea House', icon: '🍵', focus: 'uzi', focusName: 'Uzi',
     pieces: ['Silk Skullcap', 'Mahjong Mittens', 'Teahouse Bib', 'Lotus Diaper', 'Cloth Slipper Booties'],
     bonus: {
-      2: { desc: (k) => `Uzi +${r(3 * k)} bullets per burst, Sawed-Off +${r(2 * k)} pellets.`,
-        apply: (c, k) => { c.abil('uzi', 'count', 'add', r(3 * k)); c.abil('sawed_off', 'count', 'add', r(2 * k)); } },
-      3: { desc: (k) => `Uzi bullets and Sawed-Off pellets pierce ${r(k)} thug${r(k) > 1 ? 's' : ''}.`, apply: (c, k) => c.flag('closePierce', r(k)) },
-      5: { desc: (k) => `Two Hands: every Uzi burst and Sawed-Off blast is fired again from the other hand at a different thug (${r(50 * k)}% damage).`,
+      2: { desc: (k) => `Uzi +${r(3 * k)} bullets per burst and +${r(15 * k)}% damage.`,
+        apply: (c, k) => { c.abil('uzi', 'count', 'add', r(3 * k)); c.abil('uzi', 'damage', 'pct', 15 * k); } },
+      3: { desc: (k) => `Uzi bullets (and Sawed-Off pellets) pierce ${r(k)} thug${r(k) > 1 ? 's' : ''}.`, apply: (c, k) => c.flag('closePierce', r(k)) },
+      5: { desc: (k) => `Two Hands: every Uzi burst (and Sawed-Off blast) is fired again from the other hand at a different thug (${r(50 * k)}% damage).`,
         apply: (c, k) => c.flag('dualWield', 0.5 * k) },
     },
   },
@@ -72,14 +75,64 @@ export const BABYFACE_GEAR = [
     },
   },
   {
-    id: 'overwatch', map: 'the_heights', name: 'Overwatch', icon: '🔭', focus: 'rifle', focusName: 'Sniper Rifle',
+    // id kept so worn pieces carry over; it used to be a second Sniper Rifle set, now it's Spotter's
+    id: 'overwatch', map: 'the_heights', name: 'Overwatch', icon: '🔭', focus: 'spotter', focusName: 'Spotter', focusStat: 'duration',
     pieces: ['Spotter Beanie', 'Bipod Mittens', 'Ghillie Bib', 'Rooftop Diaper', 'Fire-Escape Booties'],
     bonus: {
-      2: { desc: (k) => `Sniper Rifle +${r(25 * k)}% damage.`, apply: (c, k) => c.abil('rifle', 'damage', 'pct', 25 * k) },
-      3: { desc: () => 'Sniper Rifle +15% Recharge Rate and +2% crit chance.',
-        apply: (c) => { c.abil('rifle', 'cooldown', 'pct', 15); c.stat('crit', 0.02); } },
-      5: { desc: (k) => `High Ground: you deal +${r(40 * k)}% damage to thugs on a level below you.`,
-        apply: (c, k) => c.amp((run, m) => (run.player.y - (m.y ?? 0) > 1.5 ? 0.4 * k : 0)) },
+      2: { desc: (k) => `Spotter +1 target and spots last ${r(25 * k)}% longer.`,
+        apply: (c, k) => { c.abil('spotter', 'count', 'add', 1); c.abil('spotter', 'duration', 'pct', 25 * k); } },
+      3: { desc: (k) => `Painted: Spotted thugs take +${r(15 * k)}% damage from everything (your crew and pet included), and Spotter reaches 30% farther.`,
+        apply: (c, k) => { c.amp((run, m) => (spotted(run, m) ? 0.15 * k : 0)); c.abil('spotter', 'range', 'pct', 30); } },
+      5: { desc: (k) => `Kill Confirmed: when a Spotted thug dies, the spotter calls the next one: the biggest unspotted thug nearby is Spotted on the spot, and you gain ${r(2 * k)} Focus.`,
+        apply: (c, k) => c.link('*', 'spotter', 'kill', (run, ev) => (ev.m && spotted(run, ev.m) ? 1 : 0), (run, p, ev) => {
+          const next = run.mobs.targets(ev.x, ev.z, 14, 12, 'strongest').find((m) => !m.dead && !spotted(run, m));
+          if (next) p.def.spot(run, p, next);
+          gainFocus(run, r(2 * k));
+        }, { icd: 0.1 }) },
+    },
+  },
+  {
+    id: 'rock_salt', map: 'the_quarry', name: 'Rock Salt', icon: '🧂', focus: 'sawed_off', focusName: 'Sawed-Off',
+    pieces: ['Prospector Hat', 'Pump-Action Mittens', 'Bandolier Bib', 'Saltpeter Diaper', 'Rock-Hopper Booties'],
+    bonus: {
+      2: { desc: (k) => `Sawed-Off +2 pellets and +${r(20 * k)}% damage.`,
+        apply: (c, k) => { c.abil('sawed_off', 'count', 'add', 2); c.abil('sawed_off', 'damage', 'pct', 20 * k); } },
+      3: { desc: () => 'Rock Salt: Sawed-Off pellets sting. Thugs they hit are slowed 35% for 2s and knocked back harder.',
+        apply: (c) => c.link('sawed_off', null, 'hit', 1, (run, p, ev) => {
+          const m = ev.m;
+          if (m.dead) return;
+          chill(m, 0.35, 2);
+          if (m.tier < 2) { const dx = m.x - run.player.x, dz = m.z - run.player.z, d = Math.hypot(dx, dz) || 1; m.kx += (dx / d) * 3; m.kz += (dz / d) * 3; }
+        }, { icd: 0 }) },
+      5: { desc: (k) => `Point Blank: Sawed-Off deals up to +${r(60 * k)}% damage the closer the thug is (all of it inside 2m), and a thug it kills bursts in a puff of salt (2.5m, ${r(50 * k)}% damage, slows).`,
+        apply: (c, k) => {
+          c.amp((run, m, a) => {
+            if (a?.def?.id !== 'sawed_off') return 0;
+            const d = Math.hypot(m.x - run.player.x, m.z - run.player.z);
+            return 0.6 * k * Math.max(0, Math.min(1, 1 - (d - 2) / 5));
+          });
+          c.link('sawed_off', null, 'kill', 1, (run, p, ev) => {
+            const a = ev.src;
+            for (const m of run.mobs.near(ev.x, ev.z, 2.5)) if (!m.dead) chill(m, 0.35, 2);
+            run.explode(ev.x, ev.z, 2.5, a.stat('damage') * 0.5 * k, a, { small: true, noProc: true, color: '#f4f4f4' });
+          }, { icd: 0.1 });
+        } },
+    },
+  },
+  {
+    id: 'spotlight', map: 'the_colosseum', name: 'Spotlight', icon: '🔦', focus: 'flashbang', focusName: 'Flashbang', focusStat: 'area',
+    pieces: ['Follow-Spot Fedora', 'Lens Mittens', 'Sequin Bib', 'Footlight Diaper', 'Stage-Mark Booties'],
+    bonus: {
+      2: { desc: (k) => `Flashbang +${r(25 * k)}% area and stuns ${r(20 * k)}% longer.`,
+        apply: (c, k) => { c.abil('flashbang', 'area', 'pct', 25 * k); c.abil('flashbang', 'duration', 'pct', 20 * k); } },
+      3: { desc: (k) => `Deer in the Headlights: Flashbang +15% Recharge Rate, and flashed thugs take +${r(20 * k)}% damage while they're stunned.`,
+        apply: (c, k) => {
+          c.abil('flashbang', 'cooldown', 'pct', 15);
+          c.link('flashbang', null, 'hit', 1, (run, p, ev) => { ev.m.flashedUntil = run.time + ev.src.stat('duration'); }, { icd: 0 });
+          c.amp((run, m) => (m.flashedUntil > run.time && m.rootT > 0 ? 0.2 * k : 0));
+        } },
+      5: { desc: (k) => `Center Stage: every thug a Flashbang stuns gives you +${(1.5 * k).toFixed(1)}% crit chance for 6s, stacking up to 20.`,
+        apply: (c, k) => c.link('flashbang', null, 'hit', 1, (run) => stackBuff(run, '_bfSpotlight', 6, 20, (s, n) => { s.crit += 0.015 * k * n; }), { icd: 0 }) },
     },
   },
 ];

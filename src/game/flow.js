@@ -30,6 +30,8 @@ export class FlowField {
   constructor(world) {
     this.world = world;
     this.half = world.half;
+    // islands (map.spawnTop): a long drop between you and the hero counts as a wall (go round by the bridge)
+    this.gaps = !!world.map.spawnTop;
     const n = (this.n = Math.ceil((this.half * 2) / CELL));
     const N = n * n;
     this.cnt = new Uint8Array(N);
@@ -228,7 +230,12 @@ export class FlowField {
     const steps = Math.ceil(d / (CELL * 0.75));
     for (let i = 1; i < steps; i++) {
       const k = i / steps;
-      if (this.isWall(x0 + (x1 - x0) * k, z0 + (z1 - z0) * k, y)) return true;
+      const x = x0 + (x1 - x0) * k, z = z0 + (z1 - z0) * k;
+      if (this.isWall(x, z, y)) return true;
+      if (this.gaps && y > 1.5) {
+        const l = this.land(this.cellOf(x, z), y, HOP_MAX);
+        if (l >= 0 && this.nh[l] < y - 1.5) return true;
+      }
     }
     return false;
   }

@@ -195,6 +195,75 @@ export const MAPS = [
     ],
     bossSpawns: [[-26, 30], [30, -16], [-18, -40], [16, 46]],
   },
+  {
+    // the island pit: raised islands round a deep pit with ONE ramp out (see layouts.js the_quarry).
+    // shove: elites and bosses knock you back. spawnTop: thugs turn up on the islands too.
+    id: 'the_quarry',
+    spawn: [0, 50],
+    name: 'The Quarry',
+    blurb: 'Gravel islands round a deep pit, rope bridges between them and one haul road out. The big ones shove. Mind the edge.',
+    requires: 'the_heights',
+    shove: true,
+    spawnTop: true,
+    theme: {
+      ground: '#5e5448', street: '#4a4238', line: '#f2c037', sidewalk: '#8a7e6a', water: '#2a4a52',
+      buildings: ['#8a7e6a', '#7a6e5a', '#9a8a6e', '#6a6050'], windows: '#ffd77a',
+      sky: '#2a2a30', fog: '#4a4440', hemi: ['#ffe8c8', '#4a4036'], sun: '#ffe2b0',
+      props: ['crate', 'barrel', 'forklift', 'lamp'],
+    },
+    roster: [
+      { mob: 'rat', from: 0, w: 9 },
+      { mob: 'gravel_rat', from: 0.5, w: 7 },
+      { mob: 'alley_cat', from: 1.5, w: 4 },
+      { mob: 'blaster', from: 2.5, w: 4 },
+      { mob: 'k9', from: 3.5, w: 3 },
+      { mob: 'quarryman', from: 4.5, w: 3 },
+      { mob: 'riot_cop', from: 7, w: 2 },
+    ],
+    bosses: ['shift_boss'],
+    titans: [
+      { boss: 'rock_crusher', pos: [-54, -54], cond: { level: 15 } },
+      { boss: 'dynamite_dot', pos: [54, -54], cond: { gold: 375 } },
+      // the final titan waits down in the pit
+      { boss: 'the_excavator', pos: [0, -14], cond: { titans: 2, level: 23 } },
+    ],
+    bossSpawns: [[-52, 2], [52, 2], [0, -56], [48, 52]],
+  },
+  {
+    // the gladiator arena: a round floor ringed by stepped stands (see layouts.js the_colosseum).
+    // Thugs pour down from the stands all round (spawnRing), loot rolls to you from further off (pickupMul).
+    id: 'the_colosseum',
+    spawn: [0, 0],
+    half: 58,
+    floor: 34,
+    name: 'The Colosseum',
+    blurb: 'Fight night, sold out. Stand your ground: everything comes down from the stands to you.',
+    requires: 'casino_row',
+    spawnRing: [47, 50],
+    spawnTop: true,
+    pickupMul: 2,
+    theme: {
+      ground: '#b89a6a', street: '#8a6a4a', line: '#f2d23a', sidewalk: '#c8b08a',
+      buildings: ['#c8b89a', '#b8a888', '#d8c8a8', '#a89878'], windows: '#ffd77a',
+      sky: '#1a1424', fog: '#3a2a38', hemi: ['#ffe0c0', '#3a2a36'], sun: '#ffd8a8',
+      props: ['crate', 'barrel', 'bench', 'lamp'],
+    },
+    roster: [
+      { mob: 'lion', from: 0, w: 8 },
+      { mob: 'gladiator', from: 0.5, w: 8 },
+      { mob: 'peanut_vendor', from: 1.5, w: 4 },
+      { mob: 'net_thrower', from: 2.5, w: 4 },
+      { mob: 'bouncer', from: 4, w: 3 },
+      { mob: 'champion_guard', from: 6, w: 2.5 },
+    ],
+    bosses: ['the_announcer'],
+    titans: [
+      { boss: 'the_champion', pos: [-20, -14], cond: { level: 15 } },
+      { boss: 'beast_master', pos: [20, -14], cond: { bosses: 1 } },
+      { boss: 'the_promoter', pos: [0, 20], cond: { titans: 2, gold: 350 } },
+    ],
+    bossSpawns: [[-24, 10], [24, 10], [0, -26]],
+  },
 ];
 
 export const MAP_DEFAULTS = {

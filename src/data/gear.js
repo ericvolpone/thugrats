@@ -2,8 +2,9 @@ import { TIER_MULT } from './tiers.js';
 
 /**
  * Gear: permanent and per hero. Five slots, one piece worn in each. Every hero
- * has one 5-piece SET per map (heroes/<id>/gear.js), built around a playstyle or
- * ability of that hero. A map's Crime Titans drop that map's pieces for the hero
+ * has one 5-piece SET per map (heroes/<id>/gear.js), each built around ONE of that
+ * hero's abilities (no two sets share one): the 2-piece boosts it, the 3-piece
+ * changes how it works, the 5-piece is a build-defining twist. More maps, more sets. A map's Crime Titans drop that map's pieces for the hero
  * you're playing (TITAN_DROPS). Ascending gives upgrade tokens: one token raises
  * a piece a tier (Common → Legendary).
  *
@@ -13,7 +14,7 @@ import { TIER_MULT } from './tiers.js';
  * with the average tier of the worn pieces of that set (setScale).
  *
  * Set definition:
- *   { id, map, name, icon, focus: ability id | '#tag', focusName, focusStat? (default 'damage'),
+ *   { id, map, name, icon, focus: ability id, focusName, focusStat? (default 'damage'),
  *     pieces: [5 names in SLOT order] (optional icons: pieceIcons),
  *     bonus: { 2: {desc(k), apply(ctx, k)}, 3: {...}, 5: {...} } }
  * ctx is the talent ctx (stat / abil / flag / flagAdd / link, see game/stats.js).
@@ -61,7 +62,7 @@ export function pieceEffect(piece, t) {
   // focusStat: what the pieces boost on the focus (default damage; e.g. 'duration' for buffs)
   const fs = piece.set.focusStat ?? 'damage';
   const fv = Math.round((fs === 'damage' ? 6 : 5) * m);
-  const label = { damage: 'damage', duration: 'duration', cooldown: 'Recharge Rate', area: 'area' }[fs] ?? fs;
+  const label = { damage: 'damage', duration: 'duration', cooldown: 'Recharge Rate', area: 'area', power: 'strength' }[fs] ?? fs;
   return {
     desc: `${slotDesc} · ${piece.set.focusName} +${fv}% ${label}`,
     apply(c) {

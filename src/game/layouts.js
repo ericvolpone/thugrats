@@ -308,6 +308,147 @@ export const LAYOUTS = {
     w.scatter(['bench', 'trashcan', 'lamp', 'palm', 'car', 'planter'], 50);
   },
 
+  // ── The Quarry: eight gravel islands (raised blocks, PH high) round a deep pit. The pit and
+  //    the four flooded cuts that run out from it are the low ground; the ONLY way back up is
+  //    the haul road (a ramp) on the pit's south side. Rope bridges link the islands over the
+  //    cuts and a catwalk crosses the pit. Nothing in the pit is tall enough to climb out on. ──
+  the_quarry(w, rnd) {
+    const H = w.half, PH = 5, P = 28, L = 20; // island height, pit half-size, cut inner edge (cuts are L..P wide)
+    const top = '#9a8a68', side = '#6e6252', mm = '#a8987a';
+    const isl = (x0, z0, x1, z1) => {
+      w.block(x0, z0, x1, z1, PH, '#8a7e6a', { top, side, stripe: '#d8c050', mm });
+      // a painted lip round the edge (you can see where the drop is), gravel patches on top
+      const y = PH + 0.025, b = 0.7;
+      w.patch(x0, z0, x1, z0 + b, '#d8b040', y, false); w.patch(x0, z1 - b, x1, z1, '#d8b040', y, false);
+      w.patch(x0, z0, x0 + b, z1, '#d8b040', y, false); w.patch(x1 - b, z0, x1, z1, '#d8b040', y, false);
+      for (let i = 0; i < (x1 - x0) * (z1 - z0) / 160; i++) {
+        const px = x0 + 3 + rnd() * (x1 - x0 - 10), pz = z0 + 3 + rnd() * (z1 - z0 - 10), sz = 2 + rnd() * 4;
+        w.patch(px, pz, px + sz, pz + sz * (0.6 + rnd() * 0.8), rnd() < 0.5 ? '#8a7a5a' : '#a89a78', PH + 0.015, false);
+      }
+    };
+    // the islands: four edge islands and four corner islands, all the way out to the quarry wall
+    isl(-L, -H, L, -P); isl(-L, P, L, H); isl(-H, -L, -P, L); isl(P, -L, H, L);
+    isl(-H, -H, -P, -P); isl(P, -H, H, -P); isl(-H, P, -P, H); isl(P, P, H, H);
+    // the cuts flood toward the wall (a sump nobody climbs out of): low ground only near the pit
+    const SUMP = 56;
+    for (const s of [-1, 1]) {
+      w.water(s > 0 ? L : -P, -H - 30, s > 0 ? P : -L, -SUMP);
+      w.water(s > 0 ? L : -P, SUMP, s > 0 ? P : -L, H + 30);
+      w.water(-H - 30, s > 0 ? L : -P, -SUMP, s > 0 ? P : -L);
+      w.water(SUMP, s > 0 ? L : -P, H + 30, s > 0 ? P : -L);
+    }
+    // the pit floor: churned gravel, darker toward the middle, tyre ruts down the haul road
+    w.patch(-P, -P, P, P, '#564c40', 0.012);
+    w.disc(0, -6, 16, '#4e453a', 0.016);
+    w.disc(0, -6, 8, '#463e34', 0.02);
+    for (const s of [-1, 1]) w.patch(s * 2.4 - 0.5, 6, s * 2.4 + 0.5, P, '#3e362e', 0.022, false);
+    // the haul road: the one ramp out, up onto the south island
+    w.ramp(-4, 14, 4, P, 'z', 1, PH, 0, { color: '#7a6e5a', color2: '#6a5e4a', mm: '#c8b890', stairs: false });
+    // the catwalk across the pit (west island to east island); the pit's traffic runs under it
+    w.deck(-P, -2, P, 2, PH, { color: '#8a6a44', color2: '#7a5a38', post: '#4a4a52', postEvery: 14, rails: ['n', 's'], rail: '#d8c050', mm: '#c8a070' });
+    // rope bridges over the cuts, linking the islands into a ring
+    const bridge = { color: '#8a6a44', color2: '#6a4a2a', posts: false, rails: [], mm: '#c8a070' };
+    for (const s of [-1, 1]) {
+      w.deck(s > 0 ? L : -P, -46, s > 0 ? P : -L, -40, PH, { ...bridge, rails: ['w', 'e'], rail: '#d8c8a0' });
+      w.deck(s > 0 ? L : -P, 40, s > 0 ? P : -L, 46, PH, { ...bridge, rails: ['w', 'e'], rail: '#d8c8a0' });
+      w.deck(-46, s > 0 ? L : -P, -40, s > 0 ? P : -L, PH, { ...bridge, rails: ['n', 's'], rail: '#d8c8a0' });
+      w.deck(40, s > 0 ? L : -P, 46, s > 0 ? P : -L, PH, { ...bridge, rails: ['n', 's'], rail: '#d8c8a0' });
+    }
+    // up on the islands: a rock crusher, conveyor sheds, spoil heaps, stacked kit (onTop lifts props)
+    w.onTop(PH, () => {
+      w.crane(-60, -12);
+      for (const [x, z, r] of [[56, -42, 0], [-34, 58, Math.PI / 2], [36, 64, 0]]) w.prop('container', x, z, r, ['#c8a020', '#b8452c', '#2c6bb8'][Math.floor(rnd() * 3)]);
+      for (let i = 0; i < 46; i++) {
+        const x = (rnd() * 2 - 1) * (H - 6), z = (rnd() * 2 - 1) * (H - 6);
+        if (Math.abs(x) < P + 2 && Math.abs(z) < P + 2) continue; // not the pit (or its lip)
+        if ((Math.abs(x) > L - 2 && Math.abs(x) < P + 2) || (Math.abs(z) > L - 2 && Math.abs(z) < P + 2)) continue; // not the cuts or a bridge end
+        w.prop(['crate', 'barrel', 'forklift', 'lamp', 'crate', 'barrel'][Math.floor(rnd() * 6)], x, z, Math.floor(rnd() * 4) * Math.PI / 2);
+      }
+    });
+    for (const [x, z, sx, sz] of [[-66, -40, 8, 6], [64, 36, 6, 10], [40, -68, 10, 6]]) {
+      // spoil heaps: little stepped mounds on the islands (hop up for a better look)
+      w.block(x - sx / 2, z - sz / 2, x + sx / 2, z + sz / 2, PH + 1.2, '#7a6e5a', { top: '#8a7e64', side: '#6a5e4a', mm: '#b8a888' });
+    }
+    w.building(-66, -68, 10, 8, 12, '#7a6e5a'); // the crusher house (on the NW island, reaching up from the floor)
+    w.perimeter(12, { palette: ['#8a7e6a', '#7a6e5a', '#6a6050', '#9a8a6e'] });
+    // the pit gets only low junk: nothing there to climb out on
+    w.scatter(['crate', 'barrel', 'trashcan', 'crate'], 22);
+  },
+
+  // ── The Colosseum: a round sand floor ringed by stepped stands. Four aisles (ramps) climb to
+  //    the top walkway the thugs pour in from; the wall and the crowd are beyond it. ──
+  the_colosseum(w, rnd) {
+    const H = w.half, R = w.map.floor ?? 34, T = 4, STEPH = 1.2, NT = 4; // floor radius, tier depth, rise per tier, tiers
+    const TOP = R + T * NT; // outer edge of the walkway (top tier)
+    const AISLE = 4;
+    const stone = C('#c8b89a'), seat = C('#a8987a'), riser = C('#7a6a52');
+    const tierTop = [C('#b03a2e'), C('#d8c8a8'), C('#b03a2e'), C('#e8dcc0')]; // red seat rows, stone steps, the pale walkway
+    // tiers: each 2m row of the stands is cut into runs of one height (fewer colliders than cells)
+    for (let z = -TOP - 6; z < TOP + 6; z += 2) {
+      const cz = z + 1;
+      let run = null;
+      const flush = () => {
+        if (!run) return;
+        const h = run.h;
+        w.bparts.push(paint(new THREE.BoxGeometry(run.x1 - run.x0, h, 2).translate((run.x0 + run.x1) / 2, h / 2, cz), (p) => (p.y > h - 0.05 ? tierTop[run.t] : riser), 0.05));
+        w.rects.push({ x0: run.x0, z0: z, x1: run.x1, z1: z + 2, h, kind: 'roof' });
+        run = null;
+      };
+      for (let x = -TOP - 6; x < TOP + 6; x += 2) {
+        const cx = x + 1, d = Math.hypot(cx, cz);
+        const aisle = (Math.abs(cx) < AISLE || Math.abs(cz) < AISLE) && d < TOP; // the four aisles stay open for the ramps
+        // (the top tier runs on under the wall, so there's no gap between them)
+        const t = d < R || aisle || d >= TOP + 5 ? -1 : Math.min(NT - 1, Math.floor((d - R) / T));
+        if (t < 0 || !run || run.t !== t) flush();
+        if (t >= 0) { if (!run) run = { x0: x, x1: x + 2, t, h: STEPH * (t + 1) }; else run.x1 = x + 2; }
+      }
+      flush();
+    }
+    // the aisles: a ramp up each one to the walkway
+    const top = STEPH * NT, ac = { color: '#b8a888', color2: '#a89878', mm: '#e8d8b0' };
+    w.ramp(-AISLE, -TOP, AISLE, -R, 'z', -1, top, 0, ac);
+    w.ramp(-AISLE, R, AISLE, TOP, 'z', 1, top, 0, ac);
+    w.ramp(-TOP, -AISLE, -R, AISLE, 'x', -1, top, 0, ac);
+    w.ramp(R, -AISLE, TOP, AISLE, 'x', 1, top, 0, ac);
+    w.mm.push({ x: 0, z: 0, r: TOP, color: '#a89878', level: STEPH * 2 });
+    w.mm.push({ x: 0, z: 0, r: R, color: '#b89a6a' });
+    w.levels = true;
+    // the wall and the crowd: every 4m cell past the walkway is solid, stepping up and back, with fans on it
+    const S = 4, crowd = ['#c8281e', '#2c6bb8', '#f2c037', '#f4f4f4', '#2f8a3a', '#ff4fd8', '#8a4a2a'];
+    for (let x = -H - 12; x < H + 12; x += S) {
+      for (let z = -H - 12; z < H + 12; z += S) {
+        const cx = x + S / 2, cz = z + S / 2, d = Math.hypot(cx, cz);
+        if (d < TOP + 2) continue;
+        const h = Math.min(14, 6.5 + (d - TOP) * 0.45);
+        w.bparts.push(paint(new THREE.BoxGeometry(S, h, S).translate(cx, h / 2, cz), (p) => (p.y > h - 0.05 ? seat : stone), 0.05));
+        if (d < TOP + 22) for (let i = 0; i < 3; i++) {
+          const fx = cx + (rnd() - 0.5) * 3, fz = cz + (rnd() - 0.5) * 3;
+          w.bparts.push(paint(new THREE.BoxGeometry(0.55, 0.9, 0.45).translate(fx, h + 0.45, fz), C(crowd[Math.floor(rnd() * crowd.length)])));
+        }
+        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, kind: 'building' });
+      }
+    }
+    // gates (the tunnels the thugs come out of) under the four aisles' tops, flagged pillars between them
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8, x = Math.sin(a) * (TOP + 3.5), z = Math.cos(a) * (TOP + 3.5);
+      w.bparts.push(paint(new THREE.BoxGeometry(2.4, 16, 2.4).translate(x, 8, z), C('#d8c8a8')));
+      w.bparts.push(paint(new THREE.BoxGeometry(0.1, 3, 2).translate(x, 13, z), C(['#c8281e', '#f2c037'][i % 2])));
+    }
+    // the floor: raked sand, a painted ring, the champion's dais in the middle (hop up) and a little cover
+    w.disc(0, 0, R + 0.5, '#c8a878', 0.012);
+    w.disc(0, 0, R - 1.2, '#b89a6a', 0.014);
+    w.disc(0, 0, R - 2, '#c8a878', 0.016);
+    w.disc(0, 0, 7.5, '#a8885a', 0.02);
+    w.block(-4, -4, 4, 4, 1.2, '#b8a888', { top: '#d8c8a8', side: '#a89878', stripe: '#c8281e', mm: '#e8d8b0' });
+    for (const [x, z] of [[-14, 0], [14, 0], [0, -14], [0, 12]]) w.prop('lamp', x * 1.6, z * 1.6);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.3, r = 12 + rnd() * 14;
+      w.prop(['crate', 'barrel', 'bench'][i % 3], Math.sin(a) * r, Math.cos(a) * r, a);
+    }
+    // the emperor's box on the north stands
+    w.onTop(top, () => { for (const x of [-8, 8]) w.prop('lamp', x, -TOP + 1); });
+  },
+
   // ── The Yard (raid arena, data/maps.js RAID_MAPS): a round prison yard inside thick walls ──
   the_yard(w, rnd) {
     const R = w.map.yard ?? 40, H = w.half, S = 4;

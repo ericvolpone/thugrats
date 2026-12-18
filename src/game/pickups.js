@@ -125,25 +125,26 @@ export class Pickups {
       for (let j = 0; j < 16; j++) {
         const a = Math.PI + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * (TAU / 16);
         const x = sp[0] + Math.sin(a) * r, z = sp[1] + Math.cos(a) * r;
-        if (w.freeAt(x, z, 3.2) && w.clear(x, z, 2.5)) { pos = [x, z]; break; }
+        if ((w.freeAt(x, z, 3.2) || (this.run.map.spawnTop && w.freeTopAt(x, z, 3.2))) && w.clear(x, z, 2.5)) { pos = [x, z]; break; }
       }
     }
     pos ??= w.freeSpot(sp[0] + 10, sp[1], 3);
     const [x, z] = pos;
     const mesh = new THREE.Mesh(marketGeometry(), MATS.flat);
-    mesh.position.set(x, 0, z);
+    const my = w.standY(x, z);
+    mesh.position.set(x, my, z);
     mesh.rotation.y = Math.atan2(sp[0] - x, sp[1] - z); // face the spawn
     this.scene.add(mesh);
     const sign = labelSprite(320, 96);
     sign.material.depthTest = true; // the $ on the minimap finds it; up close it shouldn't cover the fight
-    sign.position.set(x, 4, z);
+    sign.position.set(x, my + 4, z);
     sign.scale.set(2.8, 0.84, 1);
     this.scene.add(sign);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 30, 16, 1, true),
       new THREE.MeshBasicMaterial({ color: '#5dff9a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-    beam.position.set(x, 15, z);
+    beam.position.set(x, my + 15, z);
     this.scene.add(beam);
-    this.market = { x, z, mesh, sign, beam, warned: -9 };
+    this.market = { x, z, y: my, mesh, sign, beam, warned: -9 };
     if (this.run.map.raid) { mesh.visible = sign.visible = beam.visible = false; this.market.off = true; } // raids: no Contraband
   }
 
@@ -174,17 +175,19 @@ export class Pickups {
 
   chest(x, z) {
     const mesh = new THREE.Mesh(this.chestGeo, MATS.flat);
-    mesh.position.set(x, 0, z);
+    const y = this.run.map.spawnTop ? this.run.world.standY(x, z) : 0; // up on an island / tier
+    mesh.position.set(x, y, z);
     mesh.rotation.y = rand(0, TAU);
     const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 6, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
     glow.position.y = 3;
     mesh.add(glow);
     this.scene.add(mesh);
     const label = labelSprite();
-    label.position.set(x, 2.2, z);
+    label.position.set(x, y + 2.2, z);
     label.scale.set(2, 0.75, 1);
     this.scene.add(label);
     const c = { x, z, mesh, label, glow, t: 0, near: false };
+    if (y) c.cy = y; // (kept off c.y: the snapshot sends that)
     this.chests.push(c);
     return c;
   }
@@ -202,7 +205,8 @@ export class Pickups {
 
   update(dt) {
     const run = this.run, p = run.player;
-    const pr = run.stats.pickup;
+    const pmul = run.map.pickupMul ?? 1; // arenas: loot rolls to you from further off
+    const pr = run.stats.pickup * pmul;
     const t = run.time;
     const multi = run.seats.length > 1;
     let got = run.seat; // who picked the last thing up (co-op: XP/gold gain, heals and chests use that hero)
@@ -212,7 +216,7 @@ export class Pickups {
         // flies to the hero that pulled it, else the nearest living one
         got = o.seat && !o.seat.player.dead ? o.seat : run.nearestSeat(o.x, o.z);
         q = got.player;
-        qr = got.stats.pickup;
+        qr = got.stats.pickup * pmul;
       }
       const dx = q.x - o.x, dz = q.z - o.z;
       const d = Math.hypot(dx, dz);
@@ -291,7 +295,7 @@ export class Pickups {
     const cost = run.chestCost();
     for (const c of this.chests) {
       c.t += dt;
-      c.mesh.position.y = Math.abs(Math.sin(c.t * 2)) * 0.1;
+      c.mesh.position.y = (c.cy ?? 0) + Math.abs(Math.sin(c.t * 2)) * 0.1;
       // chests expire: the last 15s show a countdown and blink
       const left = CHEST_LIFE - c.t;
       c.label.userData.set(left < 15 ? `${cost} 💰 · ${Math.ceil(left)}s` : `${cost} 💰`, run.gold >= cost ? '#ffd23f' : '#ff8a7a');
@@ -322,7 +326,7 @@ export class Pickups {
     const has = run.contracts > 0;
     mk.sign.userData.set(has ? `BLACK MARKET (${run.contracts})` : 'BLACK MARKET', has ? '#5dff9a' : '#c9b8e0', 'rgba(20,10,30,0.8)');
     mk.beam.material.opacity = has ? 0.13 + Math.sin(t * 3) * 0.05 : 0;
-    mk.sign.position.y = 4 + Math.sin(t * 2) * 0.1;
+    mk.sign.position.y = (mk.y ?? 0) + 4 + Math.sin(t * 2) * 0.1;
     const buyer = run.seats.find((st) => (!multi || !st.player.dead) && Math.hypot(st.player.x - mk.x, st.player.z - mk.z) < 2.8 && !st.choice && !st.queue.length);
     if (buyer) {
       if (!run.asSeat(buyer, () => run.tryMarket()) && t - mk.warned > 5) {

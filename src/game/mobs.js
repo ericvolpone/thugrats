@@ -96,6 +96,7 @@ export class MobManager {
       scale: elite ? 1.45 : 1,
       xp: def.xp * (elite ? 6 : 1) * sc.xp,
     });
+    if (this.run.map.spawnTop) m.y = m.gy = this.run.world.standY(x, z); // up on an island / tier
     if (!elite) this.batch(def.model);
     else this.batch(def.model);
     return m;
@@ -112,6 +113,7 @@ export class MobManager {
     });
     m.boss = def;
     m.titanCfg = titanCfg;
+    if (this.run.map.spawnTop) m.y = m.gy = this.run.world.standY(x, z);
     m.mesh = new THREE.Mesh(mobGeometry(def.model), MATS.flat);
     m.mesh.scale.setScalar(def.scale);
     this.scene.add(m.mesh);
@@ -418,6 +420,8 @@ export class MobManager {
           } else m.grounded = false;
         }
         m.gy = m.y;
+        // maps with raised floors: shoved (or spawned) into the side of a tier / island? pop up onto its top
+        if (run.map.spawnTop && m.y < 0.1 && m.grounded && world.solidAt(m.x, m.z, 0)) { const sy = world.standY(m.x, m.z); if (sy > 0) m.y = m.gy = sy; }
       }
       const kd = Math.exp(-8 * dt);
       m.kx *= kd;
@@ -459,11 +463,11 @@ export class MobManager {
       // leash: stragglers far behind get recycled back into the fight
       if (m.tier < 2 && pdist > 62) {
         const a = Math.atan2(p.x - m.x, p.z - m.z) + Math.PI + rand(-0.6, 0.6);
-        const [sx, sz] = run.spawnPoint(a, p); // around the hero it was chasing
+        const [sx, sz] = run.spawnPoint(a, p, true); // around the hero it was chasing (on its level)
         m.x = sx;
         m.z = sz;
         m.spawnT = 0;
-        m.y = 0; m.vy = 0; m.grounded = true; m.flowT = 0; m.climb = 0; m.stuckT = 0;
+        m.y = run.map.spawnTop ? run.world.standY(sx, sz) : 0; m.vy = 0; m.grounded = true; m.flowT = 0; m.climb = 0; m.stuckT = 0;
         if (m.hj) this.endHighJump(m);
       }
     }

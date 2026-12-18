@@ -211,3 +211,40 @@ export function slamOnWall(run, m, a, dmg, window = 0.5, onSlam) {
   if (m.dead || m.tier >= 2) return;
   m.slam = { dmg, ability: a, until: run.time + window, onSlam };
 }
+
+// ── gear-set helpers (heroes/*/gear.js) ─────────────────────────────────────
+
+/**
+ * A live, condition-based boost: a hidden never-ending buff whose stats() hook runs every
+ * frame and keeps ability `id`'s `stat` (pct, like an upgrade) at want(run) (0 = off).
+ * Install it from a link the first time the ability fires.
+ */
+export function liveBoost(run, key, id, stat, want) {
+  if (run.buffs[key]) return;
+  run.buffs[key] = {
+    t: Infinity, max: Infinity, on: 0,
+    stats: (s, b, rr) => {
+      const a = rr.abilityById(id);
+      if (!a) return;
+      const w = want(rr);
+      a.inc[stat] = (a.inc[stat] ?? 0) + w - b.on;
+      b.on = w;
+    },
+  };
+}
+
+/** A stacking buff (key) that adds per-stack stats for `dur` seconds, refreshed by each new stack. */
+export function stackBuff(run, key, dur, max, per) {
+  const b = (run.buffs[key] ??= { t: dur, max: dur, n: 0, stats: (s, bb) => per(s, bb.n) });
+  b.n = Math.min(max, b.n + 1);
+  b.t = b.max = dur;
+  return b;
+}
+
+/** Is thug m standing in a ground zone left by ability `id` (cement, black hole...)? */
+export function inZoneOf(run, m, id) {
+  return run.combat.zones.some((zn) => zn.ability?.def?.id === id && zn.t < zn.life && (zn.x - m.x) ** 2 + (zn.z - m.z) ** 2 < (zn.r + m.radius) ** 2);
+}
+
+/** Has the hero been standing up on a raised floor (1.5m+ off the street)? */
+export const upHigh = (run) => (run.player.grounded ? run.player.y : run.player.ground) > 1.5;

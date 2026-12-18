@@ -222,6 +222,25 @@ registerMob('wrecking_wanda', () => adult({ shirt: '#c8501e', pants: '#2a3a5a', 
 registerMob('union_boss', () => adult({ shirt: '#5a2a2a', pants: '#2a2a2a', collar: '#f2c037', hat: 'cap', hatColor: '#2a2a2a', prop: 'mic', girth: 1.6, belly: true, mustache: true, hair: '#bbb', tie: '#f2c037' }));
 registerMob('the_developer', () => adult({ shirt: '#f4f4f4', pants: '#1a1a22', vest: '#1a1a22', tie: '#7dff9a', cape: '#1a3a2a', collar: '#c9a227', hat: 'none', hair: '#e8d8a0', prop: 'clipboard', girth: 1.4, glasses: '#c9a227' }));
 
+// The Quarry
+registerMob('quarryman', () => adult({ shirt: '#7a6a52', pants: '#3a3a3a', vest: '#e6f23a', hat: 'hardhat', hatColor: '#f4f4f4', prop: 'wrench', girth: 1.45, belly: true, mustache: true, skin: '#c8906a' }));
+registerMob('blaster', () => adult({ shirt: '#c84a2a', pants: '#4a4a3a', apron: '#6a5a3a', hat: 'hardhat', hatColor: '#c84a2a', prop: 'bottle', glasses: '#222' }));
+registerMob('gravel_rat', () => adult({ shirt: '#8a8478', pants: '#4a4a52', vest: '#ff8a1e', hat: 'beanie', hatColor: '#ff8a1e', prop: 'wrench' }));
+registerMob('shift_boss', () => adult({ shirt: '#6a5a44', pants: '#2a2a2a', vest: '#e6f23a', hat: 'hardhat', hatColor: '#2a6ab8', prop: 'clipboard', girth: 1.35, belly: true, mustache: true, hair: '#888' }));
+registerMob('rock_crusher', () => adult({ shirt: '#8a8478', pants: '#5a5650', hat: 'none', hair: '#3a3a3a', girth: 1.9, belly: true, prop: 'none', skin: '#9a948a', glasses: '#222' }));
+registerMob('dynamite_dot', () => adult({ shirt: '#c84a2a', dress: '#8a2a1a', hat: 'hardhat', hatColor: '#f2c037', apron: '#f2c037', prop: 'bottle', girth: 1.4, hair: '#e8e0d0', glasses: '#111', belt: false }));
+registerMob('the_excavator', () => adult({ shirt: '#f2b01e', pants: '#2a2a2a', vest: '#2a2a2a', collar: '#f2b01e', hat: 'hardhat', hatColor: '#f2b01e', prop: 'wrench', girth: 1.8, belly: true, mustache: true, hair: '#ccc', tie: '#2a2a2a' }));
+// The Colosseum
+registerMob('gladiator', () => adult({ shirt: '#c8a060', pants: '#8a2a1a', belt: '#5a3a1a', hat: 'hardhat', hatColor: '#c8a020', prop: 'shield', skin: '#d89a6a' }));
+registerMob('net_thrower', () => adult({ shirt: '#d89a6a', pants: '#2a4a8a', belt: '#5a3a1a', hat: 'none', hair: '#2a1a0a', prop: 'hook', skin: '#d89a6a' }));
+registerMob('lion', () => quadruped({ fur: '#d8a040', belly: '#f2d29a', ear: '#8a5a2a', tail: 'long', size: 1.15, ears: 0.16 }));
+registerMob('peanut_vendor', () => adult({ shirt: '#f4f4f4', pants: '#2a2a2a', apron: '#c8281e', hat: 'cap', hatColor: '#c8281e', prop: 'cards', belly: true }));
+registerMob('champion_guard', () => adult({ shirt: '#8a1a1a', pants: '#3a2a1a', vest: '#c8a020', cape: '#5a0d0d', hat: 'hardhat', hatColor: '#c8a020', prop: 'shield', girth: 1.4 }));
+registerMob('the_announcer', () => adult({ shirt: '#111', pants: '#111', collar: '#f2f2f2', tie: '#c8281e', hat: 'none', hair: '#111', prop: 'mic', girth: 1.25, mustache: true, glasses: '#c9a227' }));
+registerMob('the_champion', () => adult({ shirt: '#d89a6a', pants: '#c8281e', belt: '#f2c037', collar: '#f2c037', hat: 'none', hair: '#2a1a0a', girth: 1.8, prop: 'none', skin: '#d89a6a', mustache: true }));
+registerMob('beast_master', () => adult({ shirt: '#3a2a1a', dress: '#6a3a1a', cape: '#d8a040', hat: 'bun', hair: '#8a2a1a', prop: 'hook', girth: 1.4, belt: false }));
+registerMob('the_promoter', () => adult({ shirt: '#f4f4f4', pants: '#f4f4f4', cape: '#6a0d6a', collar: '#c9a227', belt: '#c9a227', hat: 'none', hair: '#e8d8a0', prop: 'mic', girth: 1.6, belly: true, glasses: '#c9a227', tie: '#6a0d6a' }));
+
 registerMob('pet_bulldog', () => {
   const g = quadruped({ fur: '#c9a27a', belly: '#f1e3cf', ear: '#8a6a4a', size: 0.85, ears: 0.1 });
   const collar = paint(new THREE.TorusGeometry(0.17, 0.035, 4, 10).rotateY(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.48 * 0.85, 0.3 * 0.85), C('#d6262a'));

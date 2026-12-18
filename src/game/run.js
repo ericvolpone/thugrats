@@ -133,7 +133,6 @@ export class Run {
     this.addAbility(hero.abilities.find((a) => a.id === this.startId));
     if (this.flags.startFrenzy) this.addAbility(hero.abilities.find((a) => a.id === 'frenzy'));
     if (this.flags.godfather) this.combat.spawnGoon({ permanent: true, ability: null });
-    for (let i = 0; i < (this.flags.permGoons ?? 0); i++) this.combat.spawnGoon({ permanent: true, ability: null });
 
     // director
     this.spawnAcc = 0;
@@ -215,7 +214,7 @@ export class Run {
       this.flags = { ...this.loadout.flags };
       this.player = new Player(this, hero);
       this.player.seat = seat;
-      const [x, z] = this.world.freeSpot(p0.x + 1.6, p0.z, 0.8);
+      const [x, z] = this.world.freeSpot(p0.x + 1.6, p0.z, 0.8, p0.ground);
       Object.assign(this.player, { x, z, y: p0.ground, ground: p0.ground });
       this.stats = computeStats(this);
       this.player.hp = this.stats.maxHp;
@@ -370,8 +369,30 @@ export class Run {
   }
 
   /** A point on the spawn ring around the player in direction `a`, kept inside the arena. */
-  spawnPoint(a = rand(0, TAU), p = this.focusSeat().player) {
-    const lim = this.world.half - 3;
+  spawnPoint(a = rand(0, TAU), p = this.focusSeat().player, sameLevel = false) {
+    const lim = this.world.half - 3, w = this.world, mp = this.map;
+    // arenas (map.spawnRing): thugs pour in from the stands all round, wherever the hero is
+    if (mp.spawnRing) {
+      const [r0, r1] = mp.spawnRing;
+      for (let tries = 0; tries < 8; tries++) {
+        const r = rand(r0, r1), x = Math.sin(a) * r, z = Math.cos(a) * r;
+        if (!w.solidAt(x, z, 0.6, w.standY(x, z) + 0.7)) return [x, z];
+        a += 0.5;
+      }
+    }
+    // maps with floors up on levels (map.spawnTop): a raised island / rooftop is a fine place to turn up
+    // Mostly on the hero's own level (an island, or down in the pit), so the fight finds them;
+    // the rest anywhere (they climb, jump or path up). sameLevel: always (leash respawns).
+    if (mp.spawnTop) {
+      const py = p.grounded ? p.y : p.ground, level = sameLevel || rand(0, 1) < 0.75;
+      for (let tries = 0; tries < 12; tries++) {
+        const r = rand(27, 33);
+        const x = clamp(p.x + Math.sin(a) * r, -lim, lim), z = clamp(p.z + Math.cos(a) * r, -lim, lim);
+        const y = w.standY(x, z);
+        if (!w.solidAt(x, z, 1, y + 0.7) && (!level || Math.abs(y - py) < 1)) return [x, z];
+        a += 0.7;
+      }
+    }
     for (let tries = 0; tries < 8; tries++) {
       const r = rand(27, 33);
       const x = clamp(p.x + Math.sin(a) * r, -lim, lim);
@@ -620,6 +641,13 @@ export class Run {
     if (seat && seat !== this.seat) return this.asSeat(seat, () => this.hurtPlayer(amount, src));
     const p = this.player;
     if (p.dead || this.ended || this.evacuating || p.invulnT > 0) return;
+    // shove maps (The Quarry): elites and bosses knock you back, maybe right off the edge
+    if (this.map.shove && src && src.tier >= 1 && src.x != null && !src.dead) {
+      const dx = p.x - src.x, dz = p.z - src.z, d = Math.hypot(dx, dz) || 1, k = src.tier >= 2 ? 15 : 10;
+      p.kx = (dx / d) * k;
+      p.kz = (dz / d) * k;
+      this.fx.burst(p.x, p.y + 0.2, p.z, '#d8d2c8', 6, 3, 0.3, 0.7);
+    }
     if (Math.random() < this.stats.dodge) {
       this.fx.number(p.x, 1.8, p.z, 'dodge', '#9ad8ff');
       for (const it of this.allItems()) it.def.onDodge?.(this, it, src);
@@ -1038,7 +1066,7 @@ export class Run {
           const a = rand(0, TAU), r = rand(22, 55);
           const x = clamp(p.x + Math.sin(a) * r, -this.world.half + 5, this.world.half - 5);
           const z = clamp(p.z + Math.cos(a) * r, -this.world.half + 5, this.world.half - 5);
-          if (!this.world.freeAt(x, z, 2)) continue;
+          if (!this.world.freeAt(x, z, 2) && !(this.map.spawnTop && this.world.freeTopAt(x, z, 2))) continue;
           this.pickups.chest(x, z);
           this.toast('📦 A chest dropped somewhere nearby');
           break;

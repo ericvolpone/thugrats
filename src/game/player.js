@@ -31,9 +31,10 @@ export class Player {
     this.dead = false;
     this.smokeT = 0;
     // vertical: y = feet height, ground = surface under us
-    this.y = 0;
+    this.y = run.world.standY(this.x, this.z); // spawns up on an island / tier stand on it
     this.vy = 0;
-    this.ground = 0;
+    this.ground = this.y;
+    this.kx = 0; this.kz = 0; // knockback (shove maps)
     this.grounded = true;
 
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -77,6 +78,14 @@ export class Player {
     if (this.moving) {
       this.x += move.x * sp * dt;
       this.z += move.z * sp * dt;
+    }
+    if (this.kx || this.kz) {
+      // knockback (shove maps): slides you a couple of metres, fading fast
+      this.x += this.kx * dt;
+      this.z += this.kz * dt;
+      const kd = Math.exp(-6 * dt);
+      this.kx *= kd; this.kz *= kd;
+      if (Math.abs(this.kx) + Math.abs(this.kz) < 0.3) this.kx = this.kz = 0;
     }
     run.world.collide(this, this.radius, this.y);
 
@@ -128,7 +137,7 @@ export class Player {
     });
     this.shadow.position.set(this.x, this.ground + 0.04, this.z);
     this.shadow.scale.setScalar(Math.max(0.4, 1 - (this.y - this.ground) * 0.25));
-    const pr = run.stats.pickup;
+    const pr = run.stats.pickup * (run.map.pickupMul ?? 1);
     this.pickupRing.position.set(this.x, this.ground + 0.05, this.z);
     this.pickupRing.scale.setScalar(pr);
 
