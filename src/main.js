@@ -227,6 +227,7 @@ window.thugrats = {
     paint();
     return ZONE_STYLES;
   },
+  balance: (opts) => import('./dev/balance.js').then((m) => m.balance(opts)), // per-ability damage lab (dev)
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
   // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)

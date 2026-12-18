@@ -103,7 +103,7 @@ function mulberry32(a) {
   };
 }
 
-const freshProfile = () => ({
+export const freshProfile = () => ({
   v: 3, heroes: Object.fromEntries(Object.entries(BUILDS).map(([id, build]) => [id, {
     level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, build: [...build], runs: 0, bestKills: 0,
   }])),
@@ -111,7 +111,7 @@ const freshProfile = () => ({
 });
 
 const noop = () => {};
-const stubUi = () => new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : noop) });
+export const stubUi = () => new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : noop) });
 
 /** Bot controls: walk to a ready titan altar, else the nearest pickup, else a slow circle,
  *  while stepping away from thugs that get close. Stuck against a wall for a second:
@@ -186,7 +186,7 @@ function pickCard(r, plan) {
  * Build them all up front, with the real Math.random, before any seeded run.
  */
 let warmed = false;
-function warmCaches() {
+export function warmCaches() {
   if (warmed) return;
   warmed = true;
   const models = new Set(['pet_bulldog', ...Object.values(MOBS).map((d) => d.model), ...Object.values(BOSSES).map((d) => d.model)]);

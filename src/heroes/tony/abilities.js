@@ -1,6 +1,6 @@
 import { sfx } from '../../audio.js';
 import { TAU, rand } from '../../util.js';
-import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, permanentUptime, angleTo, cone, nova, buff, AURA_UPS, slamOnWall } from '../common.js';
+import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, permanentUptime, angleTo, cone, nova, buff, AURA_UPS, slamOnWall , CREW_UPS, crew } from '../common.js';
 
 /**
  * Tiny Tony Two-Fists — the Brawler. No guns, ever. Up close and personal: big
@@ -328,7 +328,7 @@ export const TONY_ABILITIES = [
   {
     id: 'ground_pound', name: 'Ground Pound', icon: '💢', tags: ['melee', 'aoe', 'control'],
     desc: 'Jumps and belly-flops. Damages, stuns and blows everything around away; anything blown into a wall takes a slam.',
-    base: { damage: 34, cooldown: 6, area: 4.6, duration: 0.8 },
+    base: { damage: 50, cooldown: 6, area: 4.6, duration: 0.8 },
     upgrades: [DMG, AREA, CD, pctUp('duration', 'Stun', 20)],
     ready: (run, a) => run.crowd(a, a.stat('area'), 3),
     fire(run, a) {
@@ -362,7 +362,7 @@ export const TONY_ABILITIES = [
   {
     id: 'bottle', name: 'Bottle Smash', icon: '🍼', tags: ['thrown'],
     desc: 'Lobs a glass milk bottle. It shatters and sprays shards in every direction.',
-    base: { damage: 22, cooldown: 2.6, range: 12, area: 2.6, count: 6 },
+    base: { damage: 18, cooldown: 2.6, range: 12, area: 2.6, count: 6 },
     upgrades: [DMG, CD, { ...scUp('count', 'Shards', 2), int: true }, AREA],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'cluster'),
     fire(run, a, t) {
@@ -450,7 +450,7 @@ export const TONY_ABILITIES = [
   {
     id: 'folding_chair', name: 'Folding Chair', icon: '🪑', tags: ['melee', 'control'],
     desc: 'Brings a chair down on the biggest guy around and stuns him. With 50+ Rage it spends 20 for a Chair Shot: double damage, and the thug goes flying into the nearest wall.',
-    base: { damage: 120, cooldown: 7, range: 6, duration: 1.4 },
+    base: { damage: 200, cooldown: 7, range: 6, duration: 1.4 },
     upgrades: [DMG, CD, pctUp('duration', 'Stun', 20), pctUp('range', 'Reach', 15)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'strongest'),
     fire: (run, a, t) => chairOn(run, a, t),
@@ -499,12 +499,12 @@ export const TONY_ABILITIES = [
   },
   {
     id: 'little_bro', name: 'Little Brother', icon: '👶', tags: ['summon'],
-    desc: 'Calls in Little Sal, who punches whatever Tony is punching.',
-    base: { damage: 20, cooldown: 14, duration: 12, count: 1 },
-    upgrades: [DMG, DUR, addUp('count', 'Extra Bro', [0, 0, 1, 1, 2], null, 4), CD],
-    ready: (run) => run.mobs.count(run.player.x, run.player.z, 15) > 0,
+    desc: 'Little Sal tags along for the whole job and punches whatever Tony is punching (up to 3 brothers).',
+    base: { damage: 18, cooldown: 4, count: 1 },
+    upgrades: CREW_UPS('Extra Bro'),
+    ready: () => true,
     fire(run, a) {
-      for (let i = 0; i < a.stat('count'); i++) run.spawnGoon({ ability: a, life: a.stat('duration'), model: 'tony_bro', rate: run.flags.tonyTagTeam ? 0.3 : 0.5 });
+      crew(run, a, () => run.spawnGoon({ ability: a, life: Infinity, crew: true, model: 'tony_bro', rate: run.flags.tonyTagTeam ? 0.3 : 0.5 }));
     },
   },
 ];

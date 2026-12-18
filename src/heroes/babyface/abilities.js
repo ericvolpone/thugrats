@@ -1,6 +1,6 @@
 import { sfx } from '../../audio.js';
 import { rand } from '../../util.js';
-import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, permanentUptime, angleTo, nova, buff, addStatus, statusN, tint } from '../common.js';
+import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, permanentUptime, angleTo, nova, buff, addStatus, statusN, tint , CREW_UPS, crew } from '../common.js';
 
 /**
  * Babyface Moretti — the Professional. Few, huge, guaranteed hits.
@@ -189,9 +189,9 @@ function rifleShot(run, a, t, focused = false, deadeye = false) {
 
 // ── Body Double ─────────────────────────────────────────────────────────────
 
-/** Hire one lookalike for `life` seconds. Exposed on Body Double's def as `callIn`. */
-function callIn(run, a, life = a.stat('duration')) {
-  return run.spawnGoon({ ability: a, life, model: 'babyface_double', reach: 8, seek: 14, rate: 0.6,
+/** Hire one lookalike for `life` seconds (Infinity: part of the crew). Exposed on Body Double's def as `callIn`. */
+function callIn(run, a, life = Infinity) {
+  return run.spawnGoon({ ability: a, life, crew: life === Infinity, model: 'babyface_double', reach: 8, seek: 14, rate: 0.6,
     onAttack: (g, t, dmg) => !t.dead && run.shoot({ x: g.x, z: g.z, y: 0.7, angle: Math.atan2(t.x - g.x, t.z - g.z), speed: 40, dmg, range: 12, ability: a, color: '#fff2c0' }) });
 }
 
@@ -199,7 +199,7 @@ export const BABYFACE_ABILITIES = [
   {
     id: 'rifle', name: 'Sniper Rifle', icon: '🔭', tags: ['gun', 'projectile'], precision: true,
     desc: `One huge shot at the toughest thug in sight, punching through the ones in front. At ${FOCUSED_AT}+ Focus every ${FOCUS_EVERY}rd shot is a Focused shot: guaranteed crit, +50% damage, a heavier round.`,
-    base: { damage: 62, cooldown: 1.5, range: 22, pierce: 2, count: 1, crit: 0.05 },
+    base: { damage: 34, cooldown: 1.5, range: 22, pierce: 2, count: 1, crit: 0.05 },
     upgrades: [DMG, pctUp('cooldown', 'Fire Rate', 12), addUp('pierce', 'Pierce', [0, 1, 1, 2, 2], null, 8), addUp('count', 'Extra Shot', [0, 0, 0, 1, 1], null, 3)],
     ready: (run, a) => {
       const n = a.stat('count'), r = a.stat('range');
@@ -224,7 +224,7 @@ export const BABYFACE_ABILITIES = [
   {
     id: 'double_tap', name: 'Double Tap', icon: '✌️', tags: ['gun'], precision: true,
     desc: 'Two quick shots into the same thug: the last one your precision shots hit, if it\'s still standing. Both shots share one crit roll.',
-    base: { damage: 34, cooldown: 3, range: 18, crit: 0.05 },
+    base: { damage: 52, cooldown: 3, range: 18, crit: 0.05 },
     upgrades: [DMG, CD, pctUp('range', 'Range', 15)],
     ready: (run, a) => {
       const p = run.player, r = a.stat('range');
@@ -294,7 +294,7 @@ export const BABYFACE_ABILITIES = [
   {
     id: 'hit_list', name: 'Hit List', icon: '📋', tags: ['gun'], precision: true,
     desc: 'Marks several of the biggest thugs. Snipers on the rooftops put a precision round in each.',
-    base: { damage: 90, cooldown: 9, range: 26, count: 3, crit: 0.05 },
+    base: { damage: 140, cooldown: 9, range: 26, count: 3, crit: 0.05 },
     upgrades: [DMG, CD, addUp('count', 'Names', [1, 1, 1, 2, 2], null, 10)],
     ready: (run, a) => run.mobs.targets(run.player.x, run.player.z, a.stat('range'), a.stat('count'), 'strongest'),
     fire(run, a, ts) {
@@ -323,7 +323,7 @@ export const BABYFACE_ABILITIES = [
   {
     id: 'ricochet', name: 'Trick Shot', icon: '🎱', tags: ['gun', 'projectile'], precision: true,
     desc: 'A bullet that bounces from thug to thug. Every bounce is a precision hit.',
-    base: { damage: 30, cooldown: 2.4, range: 14, count: 1, bounce: 4, crit: 0.05 },
+    base: { damage: 38, cooldown: 2.4, range: 14, count: 1, bounce: 4, crit: 0.05 },
     upgrades: [DMG, addUp('bounce', 'Bounces', [1, 1, 2, 2, 3], null, 14), CD, addUp('count', 'Extra Bullet', [0, 0, 0, 1, 1], null, 3)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'nearest'),
     fire(run, a, t) {
@@ -394,7 +394,7 @@ export const BABYFACE_ABILITIES = [
   {
     id: 'flashbang', name: 'Flashbang', icon: '⚪', tags: ['thrown', 'control'],
     desc: 'Blinds a whole crowd. Everything in the flash is stunned: sitting ducks.',
-    base: { damage: 10, cooldown: 9, range: 12, area: 4.2, duration: 1.6 },
+    base: { damage: 30, cooldown: 9, range: 12, area: 4.2, duration: 1.6 },
     upgrades: [AREA, pctUp('duration', 'Stun', 20), CD],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'cluster'),
     fire(run, a, t) {
@@ -408,12 +408,12 @@ export const BABYFACE_ABILITIES = [
   },
   {
     id: 'body_double', name: 'Body Double', icon: '🕴️', tags: ['summon', 'gun'], callIn, // for talents/sets: p.def.callIn(run, p, life?)
-    desc: 'Hires a lookalike with a pistol who shoots whatever is nearest. While one is on the clock, Focus builds 50% faster.',
-    base: { damage: 18, cooldown: 14, duration: 12, count: 1 },
-    upgrades: [DMG, DUR, addUp('count', 'Doubles', [0, 0, 1, 1, 2], null, 4), CD],
-    ready: (run) => run.mobs.count(run.player.x, run.player.z, 15) > 0,
+    desc: 'Hires a lookalike with a pistol who sticks by you for the whole job and shoots whatever is nearest (up to 3). While one is on the clock, Focus builds 50% faster.',
+    base: { damage: 18, cooldown: 4, count: 1 },
+    upgrades: CREW_UPS('Doubles'),
+    ready: () => true,
     fire(run, a) {
-      for (let i = 0; i < a.stat('count'); i++) callIn(run, a);
+      crew(run, a, () => callIn(run, a));
     },
   },
 ];

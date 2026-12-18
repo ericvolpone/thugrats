@@ -341,6 +341,7 @@ export class Combat {
   }
 
   spawnGoon(o) {
+    if (this.goons.filter((g) => g.seat === this.run.seat).length >= 10) return null; // keeps big crews from lagging the game
     const model = createHeroModel(o.model ?? 'goon');
     const p = this.run.player;
     const a = rand(0, TAU);
@@ -707,7 +708,7 @@ export class Combat {
       g.atkT -= dt;
       g.swing = Math.max(0, g.swing - dt * 4);
       if (g.target && d <= reach + 0.2 && g.atkT <= 0) {
-        g.atkT = g.rate ?? 0.65;
+        g.atkT = (g.rate ?? 0.65) / (1 + (g.ability?.inc?.rate ?? 0));
         g.swing = 1;
         const dmg = g.permanent ? 18 * run.stats.dmg * (1 + (run.abilityById('goon')?.inc.damage ?? 0)) : g.ability.stat('damage');
         if (g.onAttack) g.onAttack(g, g.target, dmg);

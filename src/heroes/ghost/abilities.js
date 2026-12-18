@@ -321,7 +321,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'shadow_step', name: 'Shadow Step', icon: '🌘', tags: ['melee', 'execute'],
     desc: 'Her shadow blinks between the most Marked (or most wounded) thugs nearby and strikes each, cashing in its Marks: executes regular thugs under the line (+4% per Mark), heavy damage otherwise. A thug with no Marks gets 2, and every landing slashes and Marks those close by. While Cloaked she strikes one more thug.',
-    base: { damage: 40, cooldown: 1.2, range: 9, execute: 0.1, count: 2 },
+    base: { damage: 30, cooldown: 1.2, range: 9, execute: 0.1, count: 2 },
     upgrades: [DMG, CD, pctUp('range', 'Reach', 15), addUp('count', 'Steps', [0, 0, 1, 0, 1], null, 4)],
     ready: (run, a) => pickPrey(run, a, run.player.x, run.player.z, a.stat('range'), a.stat('count')),
     fire(run, a, ts) {
@@ -344,8 +344,8 @@ export const GHOST_ABILITIES = [
   {
     id: 'knives', name: 'Throwing Knives', icon: '🔪', tags: ['projectile', 'thrown'],
     desc: 'A fan of knives that slice through anyone in the way.',
-    base: { damage: 16, cooldown: 2.2, range: 11, speed: 30, count: 5, pierce: 2 },
-    upgrades: [DMG, { ...scUp('count', 'Knives', 2), int: true }, CD, addUp('pierce', 'Pierce', [0, 1, 1, 2, 2], null, 6)],
+    base: { damage: 13, cooldown: 2.2, range: 11, speed: 30, count: 5, pierce: 2 },
+    upgrades: [DMG, { ...scUp('count', 'Knives', 1), int: true }, CD, addUp('pierce', 'Pierce', [0, 1, 1, 2, 2], null, 6)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'cluster'),
     fire(run, a, t) {
       const base = angleTo(run, t), n = a.stat('count');
@@ -387,7 +387,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'poison_dart', name: 'Poison Dart', icon: '🎯', tags: ['projectile', 'poison'],
     desc: 'Blowgun darts at the toughest thugs. The poison does far more than the dart, and every dart leaves 2 Marks.',
-    base: { damage: 8, cooldown: 1.6, range: 15, speed: 36, count: 2, power: 75 },
+    base: { damage: 18, cooldown: 1.6, range: 15, speed: 36, count: 2, power: 75 },
     upgrades: [scUp('power', 'Poison', 22, (v) => `+${Math.round(v)} poison damage`), CD, addUp('count', 'Darts', [0, 1, 1, 1, 2], null, 6)],
     ready: (run, a) => run.mobs.targets(run.player.x, run.player.z, a.stat('range'), a.stat('count'), 'strongest'),
     fire(run, a, ts) {
@@ -416,7 +416,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'garrote', name: 'Garrote', icon: '🧶', tags: ['melee', 'execute'],
     desc: 'Sneaks behind the most Marked or wounded thug in reach and cashes in its Marks: executes regular thugs under the line (+4% per Mark), heavy damage (+20% per Mark) otherwise.',
-    base: { damage: 70, cooldown: 2.4, range: 6, execute: 0.3 },
+    base: { damage: 110, cooldown: 2.4, range: 6, execute: 0.3 },
     upgrades: [DMG, CD, addUp('execute', 'Execute', [0.03, 0.05, 0.07, 0.09, 0.12], (v) => `+${Math.round(v * 100)}% execute threshold`, 0.4), pctUp('range', 'Reach', 15)],
     ready: (run, a) => pickPrey(run, a, run.player.x, run.player.z, a.stat('range'), 1)[0] ?? null,
     fire(run, a, t) {
@@ -426,7 +426,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'decoy', name: 'Cardboard Decoy', icon: '🎭', tags: ['summon'],
     desc: 'Props up a cardboard cut-out of herself. Thugs nearby go beat on it instead of her (bosses aren\'t fooled), then it explodes and Marks everyone it caught twice.',
-    base: { damage: 40, cooldown: 12, duration: 6, area: 3.6 },
+    base: { damage: 90, cooldown: 12, duration: 6, area: 3.6 },
     upgrades: [DMG, DUR, CD, AREA],
     ready: (run, a) => run.crowd(a, 6, 5),
     fire(run, a) {
@@ -460,7 +460,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'tripwire', name: 'Tripwire', icon: '🪢', tags: ['trap', 'control'],
     desc: 'Strings a wire. The first thug to cross it trips everyone nearby into a nap and leaves them 2 Marks.',
-    base: { damage: 20, cooldown: 4.5, area: 4, count: 2, duration: 2 },
+    base: { damage: 45, cooldown: 4.5, area: 4, count: 2, duration: 2 },
     upgrades: [AREA, pctUp('duration', 'Sleep', 20), addUp('count', 'Max Wires', [0, 1, 1, 1, 2], null, 6), DMG],
     ready: (run, a) => run.traps.filter((t) => t.ability === a && !t.extra).length < a.stat('count') && run.mobs.count(run.player.x, run.player.z, 12) > 0,
     fire(run, a) {
@@ -472,7 +472,7 @@ export const GHOST_ABILITIES = [
   {
     id: 'sleep_gas', name: 'Sleeping Gas', icon: '😪', tags: ['control', 'thrown', 'poison'],
     desc: 'A canister of knockout gas. Thugs inside are slowed to a crawl, poisoned and Marked once a second.',
-    base: { damage: 6, cooldown: 8, range: 12, area: 3.6, duration: 4 },
+    base: { damage: 12, cooldown: 8, range: 12, area: 3.6, duration: 4 },
     upgrades: [AREA, DUR, CD, pctUp('damage', 'Poison', 20)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'cluster'),
     fire(run, a, t) {

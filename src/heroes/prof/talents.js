@@ -65,7 +65,7 @@ export const PROF_TALENTS = [
   { id: 'p_bots', tree: 'robotics', row: 0, col: 0, max: 5, name: 'Better Circuits', icon: '🔌',
     desc: (r) => `Summon and orbit abilities deal +${5 * r}% damage.`, apply: (c, r) => { c.abil('#summon', 'damage', 'pct', 5 * r); c.abil('#orbit', 'damage', 'pct', 5 * r); } },
   { id: 'p_life', tree: 'robotics', row: 0, col: 2, max: 3, name: 'Long-Life Batteries', icon: '🔋',
-    desc: (r) => `Robo-Nanny lasts ${2 * r}s longer.`, apply: (c, r) => c.abil('robo', 'duration', 'add', 2 * r) },
+    desc: (r) => `Robo-Nanny robots zap ${8 * r}% faster.`, apply: (c, r) => c.abil('robo', 'rate', 'pct', 8 * r) },
   { id: 'p_hp', tree: 'robotics', row: 1, col: 0, max: 5, name: 'Lab Coat', icon: '🥼',
     desc: (r) => `+${12 * r} max HP. Drone Swarm hits heal you for ${2 * r}% of their damage.`, apply: (c, r) => { c.stat('maxHp', 12 * r); c.stat('auraLeech', 0.02 * r); } },
   { id: 'p_drones', tree: 'robotics', row: 1, col: 2, max: 2, name: 'Spare Parts', icon: '🛸',
@@ -108,7 +108,7 @@ export const PROF_TALENTS = [
       run.later(0.1, watch);
     }, { icd: 0 }) },
   { id: 'p_uprising', tree: 'robotics', row: 7, col: 1, max: 1, name: 'Robot Uprising', icon: '🦾', capstone: true, pair: 'robo',
-    desc: () => 'Robo-Nanny robots zap 57% faster, and when their time runs out they self-destruct for 5× Robo-Nanny damage in a 3m blast that SHOCKS everything it leaves standing.',
+    desc: () => 'Robo-Nanny robots zap 57% faster, and every 10s each robot lets off a self-destruct blast for 5× Robo-Nanny damage (3m) that SHOCKS everything it leaves standing.',
     apply: (c) => c.flag('robotUprising', true) },
 
   // ── Big Brain ──

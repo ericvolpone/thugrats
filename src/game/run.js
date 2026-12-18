@@ -1157,6 +1157,7 @@ export class Run {
         this.emit('fire', a, { tgt, x: tgt?.x ?? tgt?.[0]?.x, z: tgt?.z ?? tgt?.[0]?.z });
         a.cdMax = a.stat('cooldown');
         a.cd = a.cdMax;
+        a.refundLeft = a.cdMax * 0.5; // Contraband kill-refunds give back at most half a recharge per cast
         a.wait = 0;
       }
     }

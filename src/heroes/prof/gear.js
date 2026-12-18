@@ -66,12 +66,12 @@ export const PROF_GEAR = [
     id: 'robotics_fair', map: 'coney_island', name: 'Robotics Fair', icon: '🎡', focus: 'robo', focusName: 'Robo-Nanny',
     pieces: ['Propeller Beanie', 'Claw-Machine Mittens', 'Prize-Ribbon Bib', 'Bumper-Car Diaper', 'Roller-Coaster Booties'],
     bonus: {
-      2: { desc: (k) => `Robo-Nanny robots last ${r(40 * k)}% longer.`, apply: (c, k) => c.abil('robo', 'duration', 'pct', 40 * k) },
+      2: { desc: (k) => `Robo-Nanny robots zap ${r(25 * k)}% faster.`, apply: (c, k) => c.abil('robo', 'rate', 'pct', 25 * k) },
       3: { desc: () => 'Robo-Nanny builds 1 more robot and Drone Swarm gets 1 more drone.', apply: (c) => { c.abil('robo', 'count', 'add', 1); c.abil('drones', 'count', 'add', 1); } },
-      5: { desc: (k) => `Assembly Line: every robot Robo-Nanny builds also builds ${r(2 * k)} drone${r(2 * k) > 1 ? 's' : ''} that orbit you for the robot's lifetime (Robo-Nanny's damage), SHOCKING what they ram.`,
+      5: { desc: (k) => `Assembly Line: each Robo-Nanny robot keeps ${r(2 * k)} drone${r(2 * k) > 1 ? 's' : ''} orbiting you (Robo-Nanny's damage), SHOCKING what they ram.`,
         apply: (c, k) => c.link('robo', null, 'fire', 1, (run, p, ev) => {
           const a = ev.src;
-          run.orbit({ model: 'drone', color: '#9aa4b4', spark: '#9ad8ff', knock: 1, spin: -5, ability: a, life: a.stat('duration'), count: r(2 * k) * a.stat('count'), r: 2.4,
+          run.orbit({ model: 'drone', color: '#9aa4b4', spark: '#9ad8ff', knock: 1, spin: -5, ability: a, life: a.stat('cooldown') + 0.2, count: r(2 * k) * Math.min(3, a.stat('count')), r: 2.4,
             onHit: (m) => a.def.lab?.dose(run, m, 'shock', a) });
         }, { icd: 0 }) },
     },

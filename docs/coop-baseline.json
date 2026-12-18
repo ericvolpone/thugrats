@@ -8,32 +8,32 @@
    "diff": "normal",
    "god": true,
    "seed": 101,
-   "secs": 299.4,
+   "secs": 299.2,
    "died": false,
    "ended": null,
-   "level": 18,
-   "kills": 1367,
-   "gold": 354,
-   "xp": 2432,
+   "level": 21,
+   "kills": 1296,
+   "gold": 365,
+   "xp": 3178,
    "bossKills": 1,
    "titans": 1,
    "abilities": [
     "pistol",
     "goon",
-    "cement",
-    "driveby",
-    "racket"
+    "tommy",
+    "racket",
+    "cement"
    ],
    "dmg": {
-    "driveby": 29899,
-    "pistol": 15510,
-    "goon": 9231,
-    "cement": 5690,
-    "racket": 5195
+    "cement": 18422,
+    "pistol": 13409,
+    "goon": 11031,
+    "racket": 10740,
+    "tommy": 4716
    },
    "errors": [],
    "diedAt": null,
-   "picks": 19,
+   "picks": 24,
    "fails": []
   },
   {
@@ -43,32 +43,30 @@
    "diff": "normal",
    "god": false,
    "seed": 102,
-   "secs": 214.9,
+   "secs": 182.4,
    "died": true,
    "ended": "died",
-   "level": 14,
-   "kills": 822,
-   "gold": 184,
-   "xp": 1014,
+   "level": 13,
+   "kills": 610,
+   "gold": 92,
+   "xp": 750,
    "bossKills": 1,
-   "titans": 1,
+   "titans": 0,
    "abilities": [
     "shadow_step",
     "knives",
     "cloak",
-    "shuriken",
-    "tripwire"
+    "caltrops"
    ],
    "dmg": {
-    "shadow_step": 26482,
-    "knives": 10426,
-    "shuriken": 2957,
-    "tripwire": 1277,
+    "shadow_step": 15478,
+    "knives": 6531,
+    "caltrops": 2269,
     "vanish": 338
    },
    "errors": [],
-   "diedAt": 213.3,
-   "picks": 15,
+   "diedAt": 180.8,
+   "picks": 13,
    "fails": []
   },
   {
@@ -78,33 +76,32 @@
    "diff": "normal",
    "god": true,
    "seed": 103,
-   "secs": 299.2,
+   "secs": 299.3,
    "died": false,
    "ended": null,
-   "level": 21,
-   "kills": 1345,
-   "gold": 292,
-   "xp": 3552,
+   "level": 18,
+   "kills": 1328,
+   "gold": 913,
+   "xp": 2249,
    "bossKills": 1,
-   "titans": 1,
+   "titans": 2,
    "abilities": [
     "dynamite_stick",
     "big_one",
     "detonator",
-    "c4",
-    "napalm"
+    "pipe_bomb",
+    "rc_car"
    ],
    "dmg": {
-    "c4": 60297,
-    "big_one": 27037,
-    "dynamite_stick": 18275,
-    "napalm": 16683,
-    "burn": 8040,
-    "detonator": 1281
+    "dynamite_stick": 35116,
+    "pipe_bomb": 34295,
+    "big_one": 25782,
+    "rc_car": 16240,
+    "detonator": 4089
    },
    "errors": [],
    "diedAt": null,
-   "picks": 23,
+   "picks": 20,
    "fails": []
   },
   {
@@ -114,13 +111,13 @@
    "diff": "normal",
    "god": false,
    "seed": 104,
-   "secs": 174.7,
+   "secs": 183.7,
    "died": true,
    "ended": "died",
-   "level": 11,
-   "kills": 575,
-   "gold": 83,
-   "xp": 638,
+   "level": 10,
+   "kills": 612,
+   "gold": 49,
+   "xp": 543,
    "bossKills": 0,
    "titans": 0,
    "abilities": [
@@ -128,18 +125,18 @@
     "tommy",
     "driveby",
     "goon",
-    "racket"
+    "made_men"
    ],
    "dmg": {
-    "driveby": 16312,
-    "pistol": 4855,
-    "tommy": 1841,
-    "goon": 1563,
-    "racket": 589
+    "driveby": 11594,
+    "pistol": 4013,
+    "made_men": 3116,
+    "goon": 2141,
+    "tommy": 1704
    },
    "errors": [],
-   "diedAt": 173.1,
-   "picks": 10,
+   "diedAt": 182.1,
+   "picks": 9,
    "fails": []
   },
   {
@@ -149,13 +146,13 @@
    "diff": "normal",
    "god": true,
    "seed": 105,
-   "secs": 299.5,
+   "secs": 299.4,
    "died": false,
    "ended": null,
-   "level": 16,
-   "kills": 1268,
-   "gold": 149,
-   "xp": 1363,
+   "level": 18,
+   "kills": 1354,
+   "gold": 489,
+   "xp": 2209,
    "bossKills": 1,
    "titans": 1,
    "abilities": [
@@ -166,15 +163,15 @@
     "sawed_off"
    ],
    "dmg": {
-    "rifle": 95308,
-    "rifle<deadeye": 51982,
-    "sawed_off": 12027,
-    "silver_bullet": 11215,
-    "double_tap": 8046
+    "rifle": 74186,
+    "rifle<deadeye": 27227,
+    "double_tap": 12882,
+    "silver_bullet": 11931,
+    "sawed_off": 11418
    },
    "errors": [],
    "diedAt": null,
-   "picks": 15,
+   "picks": 19,
    "fails": []
   },
   {
@@ -184,32 +181,32 @@
    "diff": "normal",
    "god": false,
    "seed": 106,
-   "secs": 216.7,
+   "secs": 187.6,
    "died": true,
    "ended": "died",
-   "level": 15,
-   "kills": 790,
-   "gold": 191,
-   "xp": 1333,
-   "bossKills": 1,
-   "titans": 1,
+   "level": 14,
+   "kills": 658,
+   "gold": 121,
+   "xp": 1125,
+   "bossKills": 0,
+   "titans": 0,
    "abilities": [
     "pudding_blaster",
     "tesla",
     "robo",
-    "force_field",
-    "freeze_ray"
+    "acid_rain",
+    "drones"
    ],
    "dmg": {
-    "robo": 10525,
-    "tesla": 9496,
-    "pudding_blaster": 9468,
-    "freeze_ray": 8030,
-    "force_field": 39
+    "acid_rain": 7943,
+    "tesla": 7274,
+    "pudding_blaster": 6131,
+    "robo": 4501,
+    "drones": 1186
    },
    "errors": [],
-   "diedAt": 215.1,
-   "picks": 17,
+   "diedAt": 186,
+   "picks": 14,
    "fails": []
   },
   {
@@ -222,10 +219,10 @@
    "secs": 299.3,
    "died": false,
    "ended": null,
-   "level": 18,
-   "kills": 1320,
-   "gold": 681,
-   "xp": 2202,
+   "level": 19,
+   "kills": 1399,
+   "gold": 399,
+   "xp": 2444,
    "bossKills": 1,
    "titans": 1,
    "abilities": [
@@ -233,20 +230,20 @@
     "garrote",
     "caltrops",
     "poison_dart",
-    "shuriken"
+    "knives"
    ],
    "dmg": {
-    "shadow_step": 49995,
-    "caltrops": 14433,
-    "garrote": 8741,
-    "shuriken": 8237,
-    "burn": 6733,
-    "poison_dart": 3281,
-    "vanish": 2387
+    "shadow_step": 31268,
+    "caltrops": 18972,
+    "garrote": 13083,
+    "knives": 11564,
+    "poison_dart": 9366,
+    "burn": 5704,
+    "vanish": 2309
    },
    "errors": [],
    "diedAt": null,
-   "picks": 22,
+   "picks": 20,
    "fails": []
   },
   {
@@ -256,28 +253,30 @@
    "diff": "vendetta",
    "god": false,
    "seed": 108,
-   "secs": 52.2,
+   "secs": 39.9,
    "died": true,
    "ended": "died",
-   "level": 5,
-   "kills": 98,
+   "level": 4,
+   "kills": 54,
    "gold": 5,
-   "xp": 73,
+   "xp": 44,
    "bossKills": 0,
    "titans": 0,
    "abilities": [
     "haymaker",
     "ground_pound",
-    "folding_chair"
+    "folding_chair",
+    "lariat"
    ],
    "dmg": {
-    "haymaker": 5851,
-    "ground_pound": 1315,
-    "folding_chair": 1130
+    "haymaker": 3432,
+    "folding_chair": 938,
+    "ground_pound": 841,
+    "lariat": 665
    },
    "errors": [],
-   "diedAt": 50.6,
-   "picks": 4,
+   "diedAt": 38.3,
+   "picks": 3,
    "fails": []
   }
  ]

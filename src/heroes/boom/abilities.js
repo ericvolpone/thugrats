@@ -326,8 +326,8 @@ export const BOOM_ABILITIES = [
   {
     id: 'dynamite_stick', name: 'Stick of Dynamite', icon: '🧨', tags: ['explosive', 'thrown'],
     desc: 'Lights a stick and tosses it at the nearest crowd. It fizzes on the street for half a second, then blows (another blast sets it off early).',
-    base: { damage: 28, cooldown: 1.4, range: 13, area: 2.6, count: 1 },
-    upgrades: [DMG, CD, AREA, addUp('count', 'Extra Stick', [0, 0, 1, 1, 1], null, 4)],
+    base: { damage: 16, cooldown: 1.4, range: 13, area: 2.6, count: 1 },
+    upgrades: [DMG, CD, AREA, addUp('count', 'Extra Stick', [0, 0, 1, 1, 1], null, 3)],
     ready: cluster,
     fire(run, a, t) {
       const fuse = 0.5 * (1 - (run.flags.shortFuse ?? 0));
@@ -492,8 +492,8 @@ export const BOOM_ABILITIES = [
   {
     id: 'rockets', name: 'Bottle Rockets', icon: '🎇', tags: ['explosive', 'projectile'],
     desc: 'A volley of bottle rockets that wobble toward random thugs. One in three streaks at a charge he has out instead and lights it.',
-    base: { damage: 20, cooldown: 4, range: 14, speed: 22, area: 2, count: 5 },
-    upgrades: [DMG, { ...scUp('count', 'Rockets', 2), int: true }, CD],
+    base: { damage: 11, cooldown: 4, range: 14, speed: 22, area: 2, count: 5 },
+    upgrades: [DMG, { ...scUp('count', 'Rockets', 1), int: true }, CD],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'nearest'),
     fire(run, a) {
       const p = run.player, n = a.stat('count'), R = a.stat('range');
@@ -523,7 +523,7 @@ export const BOOM_ABILITIES = [
     id: 'mortar', name: 'Mortar Strike', icon: '🎯', tags: ['explosive'],
     desc: 'Calls in shells from a toy mortar across the street. They rain down on a wide area, and the spotter aims the first ones at his charges.',
     base: { damage: 34, cooldown: 9, range: 16, area: 2.8, count: 6 },
-    upgrades: [DMG, { ...scUp('count', 'Shells', 2), int: true }, CD, AREA],
+    upgrades: [DMG, { ...scUp('count', 'Shells', 1), int: true }, CD, AREA],
     ready: cluster,
     fire(run, a, t) {
       const n = a.stat('count');
@@ -556,7 +556,7 @@ export const BOOM_ABILITIES = [
     id: 'rc_car', name: 'RC Car Bomb', icon: '🏎️', tags: ['explosive', 'vehicle'],
     desc: 'A remote-control car rigged with explosives. Drives through the crowd and blows up.',
     base: { damage: 36, cooldown: 7, range: 16, area: 4, count: 1 },
-    upgrades: [DMG, CD, AREA, addUp('count', 'Extra Car', [0, 0, 1, 1, 2], null, 4)],
+    upgrades: [DMG, CD, AREA, addUp('count', 'Extra Car', [0, 0, 1, 1, 1], null, 3)],
     ready: cluster,
     fire(run, a, t) {
       for (let i = 0; i < a.stat('count'); i++) {

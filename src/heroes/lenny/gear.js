@@ -58,7 +58,7 @@ export const LENNY_GEAR = [
     id: 'carnival_crew', map: 'coney_island', name: 'Carnival Crew', icon: '🎪', focus: '#summon', focusName: 'Crew',
     pieces: ['Straw Boater', 'Ring-Toss Mittens', 'Striped Bib', 'Big-Top Diaper', 'Clown Booties'],
     bonus: {
-      2: { desc: (k) => `Hired Goon and Made Men +${r(30 * k)}% damage and last +${r(30 * k)}% longer.`, apply: (c, k) => { c.abil('#summon', 'damage', 'pct', 30 * k); c.abil('#summon', 'duration', 'pct', 30 * k); } },
+      2: { desc: (k) => `Hired Goon and Made Men +${r(30 * k)}% damage and attack +${r(20 * k)}% faster.`, apply: (c, k) => { c.abil('#summon', 'damage', 'pct', 30 * k); c.abil('#summon', 'rate', 'pct', 20 * k); } },
       3: { desc: (k) => `Drive-By +1 car and +${r(25 * k)}% damage.`, apply: (c, k) => { c.abil('driveby', 'count', 'add', 1); c.abil('driveby', 'damage', 'pct', 25 * k); } },
       5: { desc: () => 'Two carnival cousins follow you all run (permanent bodyguards; Hired Goon upgrades make them stronger).', apply: (c) => c.flagAdd('permGoons', 2) },
     },

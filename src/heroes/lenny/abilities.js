@@ -27,7 +27,7 @@ import { TAU, rand } from '../../util.js';
  * Both, and buy-in stacks, are one damage amp (lennyAmp) that ensureLenny()
  * installs into the run the first time any Lenny ability polls (or the meter ticks).
  */
-import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, AURA_UPS, permanentUptime, chill, addStatus, statusN, tint } from '../common.js';
+import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, AURA_UPS, CREW_UPS, crew, permanentUptime, chill, addStatus, statusN, tint } from '../common.js';
 
 // ── Buy In ──────────────────────────────────────────────────────────────────
 export const BUYIN_PRICE = 100;  // gold for the first buy-in (before talents)
@@ -257,7 +257,7 @@ export const LENNY_ABILITIES = [
   {
     id: 'racket', name: 'Protection Racket', icon: '🤝', tags: ['aura', 'control'],
     desc: 'Every second, thugs near you get shaken down: a slap, a slight slow, and they take +15% damage from everything. The crowd pays: a chance per thug to cough up a gold coin.',
-    base: { damage: 4, cooldown: 1, area: 4.2, vuln: 0.15, payout: 0.05, duration: 1.4 },
+    base: { damage: 8, cooldown: 1, area: 4.2, vuln: 0.15, payout: 0.05, duration: 1.4 },
     upgrades: [AREA,
       scUp('vuln', 'Shakedown', 0.05, (v) => `+${Math.round(v * 100)}% damage taken`),
       scUp('payout', 'Payout', 0.015, (v) => `+${(v * 100).toFixed(1)}% coin chance per thug`),
@@ -321,7 +321,7 @@ export const LENNY_ABILITIES = [
   {
     id: 'cement', name: 'Cement Shoes', icon: '🪣', tags: ['thrown', 'control'],
     desc: 'Dumps quick-dry cement: roots everything for a moment, then slows.',
-    base: { damage: 16, cooldown: 7, range: 12, area: 3.6, duration: 3 },
+    base: { damage: 36, cooldown: 7, range: 12, area: 3.6, duration: 3 },
     upgrades: [AREA, DUR, CD, DMG],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'cluster'),
     fire(run, a, t) {
@@ -339,33 +339,32 @@ export const LENNY_ABILITIES = [
   },
   {
     id: 'goon', name: 'Hired Goon', icon: '🏏', tags: ['summon'],
-    desc: 'Calls in a favour: a cousin with a baseball bat shows up for a while.' + FAVOUR,
-    base: { damage: 16, cooldown: 14, duration: 10, count: 1 },
-    upgrades: [DMG, DUR, addUp('count', 'Extra Goon', [0, 0, 1, 1, 2], null, 4), CD],
-    ready: (run, a) => run.mobs.count(run.player.x, run.player.z, 15) > 0,
+    desc: 'Calls in a favour: a cousin with a baseball bat sticks by you for the whole job (up to 3 cousins).' + FAVOUR,
+    base: { damage: 16, cooldown: 4, count: 1 },
+    upgrades: CREW_UPS('Extra Goon'),
+    ready: () => true,
     fire(run, a) {
-      for (let i = 0; i < a.stat('count'); i++) run.spawnGoon({ ability: a, life: a.stat('duration') });
+      crew(run, a, () => run.spawnGoon({ ability: a, life: Infinity, crew: true }));
     },
   },
   {
     id: 'made_men', name: 'Made Men', icon: '🕴️', tags: ['summon', 'gun'],
-    desc: 'Two made men in sharp suits step out of the shadows and work the crowd with their pistols for 9s.',
-    base: { damage: 12, cooldown: 16, duration: 9, count: 2, range: 7, pierce: 0 },
-    upgrades: [DMG, DUR, addUp('count', 'Extra Made Man', [0, 0, 0, 1, 1], null, 2), CD],
-    ready: (run, a) => run.mobs.count(run.player.x, run.player.z, 14) > 0,
+    desc: 'Two made men in sharp suits stick by you for the whole job and work the crowd with their pistols (up to 3).',
+    base: { damage: 12, cooldown: 4, count: 2, range: 7, pierce: 0 },
+    upgrades: CREW_UPS('Extra Made Man', 2),
+    ready: () => true,
     fire(run, a) {
       const rng = a.stat('range');
-      for (let i = 0; i < a.stat('count'); i++) {
+      crew(run, a, () => {
         run.spawnGoon({
-          ability: a, life: a.stat('duration'), model: 'babyface_double', reach: rng * 0.7, seek: rng + 4, rate: 0.6,
+          ability: a, life: Infinity, crew: true, model: 'babyface_double', reach: rng * 0.7, seek: rng + 4, rate: 0.6,
           onAttack: (g, t, dmg) => {
             if (t.dead) return;
             run.shoot({ x: g.x, z: g.z, y: 0.8, angle: Math.atan2(t.x - g.x, t.z - g.z), speed: 36, dmg, range: rng + 3,
               pierce: a.stat('pierce'), ability: a, kind: 'bullet', color: '#ffd36b' });
           },
         });
-      }
-      sfx('shot', 0.08);
+      });
     },
   },
   {
@@ -394,7 +393,7 @@ export const LENNY_ABILITIES = [
   {
     id: 'contract', name: 'Hit Contract', icon: '📜', tags: ['gun', 'execute'],
     desc: 'Calls in a favour: puts a price on the biggest head around and a sniper collects a second later. A contract kill pays a 3-gold bounty.' + FAVOUR,
-    base: { damage: 190, cooldown: 10, range: 30, execute: 0, bounty: 3 },
+    base: { damage: 300, cooldown: 8, range: 30, execute: 0, bounty: 3 },
     upgrades: [DMG, CD, addUp('execute', 'Execute', [0, 0, 0.05, 0.08, 0.12], (v) => `+${Math.round(v * 100)}% execute`, 0.3)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'strongest'),
     fire(run, a, t) {

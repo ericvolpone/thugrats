@@ -19,6 +19,29 @@ export const DUR = pctUp('duration', 'Duration', 18);
  */
 export const AURA_UPS = (label) => [DMG, pctUp('area', 'Radius', 15), addUp('count', label, [1, 1, 1, 2, 2], null, 10)];
 
+/**
+ * Crews (Hired Goon, Made Men, Little Brother, Body Double, Robo-Nanny) are permanent
+ * helpers: once you own the ability they stay out. Upgrades buff damage and attack speed;
+ * one more helper only comes from a Legendary roll. Talents and gear can add helpers too,
+ * but a crew never goes past CREW_MAX, and one hero never has more than CREW_TOTAL helpers
+ * out at once (lots of helpers slowed the game right down). The ability's cooldown is
+ * just how often it checks the crew is complete (and fires its 'fire' event for pairings).
+ */
+export const CREW_MAX = 3;
+export const CREW_TOTAL = 6;
+export const RATE = pctUp('rate', 'Attack Speed', 15);
+export const CREW_UPS = (label, base = 1) => [DMG, RATE, addUp('count', label, [0, 0, 0, 0, 1], null, CREW_MAX - base)];
+
+/** Top the crew of ability `a` up to its size; spawn(i) makes one helper (pass life: Infinity, crew: true). */
+export function crew(run, a, spawn) {
+  const mine = (g) => g.seat === run.seat && g.crew;
+  const goons = run.combat.goons;
+  const have = goons.filter((g) => g.ability === a && g.crew).length;
+  const room = CREW_TOTAL - goons.filter(mine).length;
+  const want = Math.min(CREW_MAX, a.stat('count')) - have;
+  for (let i = 0; i < Math.min(want, room); i++) spawn(have + i);
+}
+
 /** For buffs/orbits that can't overlap: once duration covers the cooldown, more of either is wasted. */
 export const permanentUptime = (a, stat) => (stat === 'cooldown' || stat === 'duration') && a.stat('duration') >= a.stat('cooldown');
 

@@ -1,6 +1,6 @@
 import { sfx } from '../../audio.js';
 import { TAU, rand } from '../../util.js';
-import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, angleTo, line, nova, chain, chill, freeCast, ringShot, addStatus, statusN, clearStatus, tint, AURA_UPS } from '../common.js';
+import { pctUp, scUp, addUp, DMG, CD, AREA, DUR, angleTo, line, nova, chain, chill, freeCast, ringShot, addStatus, statusN, clearStatus, tint, AURA_UPS , CREW_UPS, crew } from '../common.js';
 
 /**
  * Professor Pudding — the Mad Scientist. Signature: STATUS COMBOS.
@@ -489,7 +489,7 @@ export const PROF_ABILITIES = [
   {
     id: 'shrink_ray', name: 'Shrink Ray', icon: '🔬', tags: ['beam', 'science'], pot: 0.5,
     desc: 'Zaps the biggest thug. 🔬 Applies SHRUNK: it takes a lot more damage, and any reaction on it is amplified (×1.6 power, bigger).',
-    base: { damage: 75, cooldown: 5, range: 16, duration: 4, power: 0.3 },
+    base: { damage: 130, cooldown: 5, range: 16, duration: 4, power: 0.3 },
     upgrades: [DMG, CD, DUR, scUp('power', 'Vulnerability', 0.08, (v) => `+${Math.round(v * 100)}% damage taken`)],
     ready: (run, a) => run.mobs.target(run.player.x, run.player.z, a.stat('range'), 'strongest'),
     fire(run, a, t) {
@@ -505,14 +505,23 @@ export const PROF_ABILITIES = [
   },
   {
     id: 'robo', name: 'Robo-Nanny', icon: '🤖', tags: ['summon', 'science'], pot: 1.8,
-    desc: 'Builds a little lab robot that zaps nearby thugs. Its zaps finish experiments: ⚡ SHOCK, or ❄️ FROZEN if the thug is already shocked.',
-    base: { damage: 16, cooldown: 13, duration: 12, count: 1 },
-    upgrades: [DMG, DUR, addUp('count', 'Robots', [0, 0, 1, 1, 2], null, 5), CD],
-    ready: (run) => run.mobs.count(run.player.x, run.player.z, 15) > 0,
+    desc: 'Builds a little lab robot that follows you for the whole job and zaps nearby thugs (up to 3). Its zaps finish experiments: ⚡ SHOCK, or ❄️ FROZEN if the thug is already shocked.',
+    base: { damage: 6, cooldown: 4, count: 1 },
+    upgrades: CREW_UPS('Robots'),
+    ready: () => true,
     fire(run, a) {
       const up = run.flags.robotUprising;
-      for (let i = 0; i < a.stat('count'); i++) {
-        const g = run.combat.spawnGoon({ ability: a, life: a.stat('duration'), model: 'robot', reach: 5, seek: 12, rate: up ? 0.35 : 0.55,
+      // Robot Uprising: every 10s each robot lets off a self-destruct blast (and keeps going)
+      if (up && run.time >= (a.boomAt ?? 10)) {
+        a.boomAt = run.time + 10;
+        for (const g of run.combat.goons) {
+          if (g.ability !== a) continue;
+          run.explode(g.x, g.z, 3, a.stat('damage') * 5, a, { color: '#9ad8ff' });
+          for (const m of run.mobs.near(g.x, g.z, 3)) dose(run, m, 'shock', a);
+        }
+      }
+      crew(run, a, () => {
+        run.combat.spawnGoon({ ability: a, life: Infinity, crew: true, model: 'robot', reach: 5, seek: 12, rate: up ? 0.35 : 0.55,
           onAttack: (g, t, dmg) => {
             if (!alive(t)) return;
             run.fx.beam(g.x, g.z, t.x, t.z, '#9ad8ff', 0.1, 0.12, 0.9);
@@ -520,13 +529,7 @@ export const PROF_ABILITIES = [
             dose(run, t, statusN(run, t, 'shock') ? 'frozen' : 'shock', a);
             if (run.flags.supercharged && alive(t)) chain(run, a, t, { jumps: 1, range: 4, dmg: dmg * 0.6 });
           } });
-        // Robot Uprising capstone: robots self-destruct when their time runs out, shocking the blast
-        if (up) run.later(Math.max(0.1, g.life - 0.05), () => {
-          if (!run.combat.goons.includes(g)) return;
-          run.explode(g.x, g.z, 3, a.stat('damage') * 5, a, { color: '#9ad8ff' });
-          for (const m of run.mobs.near(g.x, g.z, 3)) dose(run, m, 'shock', a);
-        });
-      }
+      });
     },
   },
   {
