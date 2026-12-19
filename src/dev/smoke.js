@@ -110,7 +110,7 @@ export const freshProfile = () => ({
   v: 3, heroes: Object.fromEntries(Object.entries(BUILDS).map(([id, build]) => [id, {
     level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, build: [...build], runs: 0, bestKills: 0,
   }])),
-  clears: {}, rep: 0, repTotal: 0, account: {}, settings: { sfx: 0, music: 0, shake: true },
+  clears: {}, rep: 0, repTotal: 0, markers: 0, account: {}, settings: { sfx: 0, music: 0, shake: true },
 });
 
 const noop = () => {};

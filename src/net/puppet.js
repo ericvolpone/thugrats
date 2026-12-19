@@ -827,10 +827,10 @@ export class Puppet {
     const heroId = this.local.hero.id;
     const restore = this.saveProfile ? Save.sandbox(this.saveProfile) : null;
     try {
-      Save.applyNetResult(heroId, d.profile?.heroes?.[heroId], me?.rep ?? 0);
+      Save.applyNetResult(heroId, d.profile?.heroes?.[heroId], me?.rep ?? 0, me?.markers ?? 0);
       if (d.log && this.storeLog && !this.saveProfile) storeRunLog(d.log);
     } catch (e) { console.warn('[net] guest: could not save the run', e); } finally { restore?.(); }
-    this.saved = { heroId, xp: me?.heroXp, rep: me?.rep, gear: me?.gear, log: !!d.log };
+    this.saved = { heroId, xp: me?.heroXp, rep: me?.rep, gear: me?.gear, markers: me?.markers ?? 0, log: !!d.log };
     this.showEnd(d);
   }
 
@@ -884,6 +884,7 @@ export class Puppet {
     r.result = {
       victory: d.victory, outcome: d.outcome, evac: d.evac, overtime: d.overtime, time: d.time, kills: d.kills, level: d.level, gold: d.gold,
       rep: mine.rep, heroXp: mine.heroXp, levels: mine.levels, before: mine.before, after: mine.after, gear: mine.gear, dmgBy: mine.dmgBy, overBy: mine.overBy, seats,
+      markers: mine.markers ?? 0, raid: d.raid ? { ...d.raid, markers: mine.markers ?? 0 } : null,
     };
     r.useSeat(this.local);
     r.ui.showEnd?.(r.result, r);

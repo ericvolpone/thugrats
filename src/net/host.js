@@ -305,10 +305,11 @@ export class NetHost {
     const seats = (res.seats ?? []).map((st) => ({
       seat: st.seat, hero: st.hero.id, heroXp: st.heroXp, levels: st.levels, before: st.before, after: st.after, rep: st.rep,
       gear: st.gear.map((g) => g.piece.id), dmgBy: st.dmgBy, overBy: st.overBy, downs: st.downs, revives: st.revives, down: st.down,
+      markers: st.markers ?? 0, // raid clear (Raid.onEnd)
     }));
     const base = {
       victory: res.victory, outcome: res.outcome, evac: res.evac, overtime: res.overtime, time: res.time, kills: res.kills, level: res.level,
-      gold: res.gold, titanKills: r.titanKills, seats,
+      gold: res.gold, titanKills: r.titanKills, seats, raid: res.raid ? { won: res.raid.won, chance: res.raid.chance } : null,
     };
     for (const [id, s] of this.seatOf) {
       if (s.index === 0) continue;

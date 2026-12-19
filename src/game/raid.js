@@ -1,6 +1,7 @@
 import { rand, TAU, pick } from '../util.js';
 import { sfx } from '../audio.js';
 import { Telegraphs } from './telegraphs.js';
+import { Save } from '../save.js';
 
 /**
  * Raids (a challenge mode, entered from the hideout's Play tab). A raid map (data/maps.js
@@ -13,20 +14,38 @@ import { Telegraphs } from './telegraphs.js';
  * Everything is decided on the host; online guests see the boss as a mob, its attacks as
  * telegraphs (snapshot tele table, with their look) and this state through runSlow `rd`.
  *
- * Rewards: a raid pays what any run pays (hero XP, Rep). Raid loot goes in Raid.onEnd.
+ * Rewards: a raid pays what any run pays (hero XP, Rep). A clear also pays raid loot
+ * (Raid.onEnd): 1 Marker (account-wide raid currency, MARKER) and a roll (RAID.gearChance by
+ * difficulty) for a gear piece the hero doesn't own yet, from any of the hero's sets.
  */
 export const RAID = {
   farm: 300, // s before the boss wakes
   awaken: 4.5, // s of entrance
-  hp: 80000, // boss HP, × difficulty thug HP, × (1 + hpPerSeat per extra hero)
+  hp: 100000, // boss HP, × difficulty thug HP × hpDiff, × (1 + hpPerSeat per extra hero)
+  hpDiff: [1, 1.4, 1.9, 2.8, 4.8], // extra boss HP by difficulty: 100k / 266k / 646k / 1.7M / 4.8M solo
   hpPerSeat: 1.2,
   phases: [0.7, 0.4], // HP fractions where phase 2 and 3 start
   gap: [2.3, 1.8, 1.4], // s between attacks, by phase
   lockEvery: [48, 42, 34], // s between Lockdowns, by phase
   lockDelay: 6.5, // s from the warning to the hit
   lockHit: 0.92, // Lockdown: share of max HP outside a safe zone
-  spawn: 0.2, // the director's spawn rate (and how many it keeps up) during the boss fight
+  // the director (Run.updateDirector reads Raid.director()): busier than a map, wilder each difficulty
+  chaos: [1, 1.15, 1.4, 1.75, 2.4], // × spawn rate and thugs kept up, by difficulty (both phases)
+  cap: [340, 340, 340, 360, 380], // most thugs alive at once, by difficulty (a map's is 340; mobs.js draws 420 a model)
+  elite: 1.8, // × elite chance; plus a flat +1% so elites show up from the start
+  eliteEvery: [36, 24], // s between elite squads (farm, fight), × the difficulty's boss timer
+  squad: [2, 2, 3, 3, 4], // elites per squad, by difficulty (+1 in phase 3)
+  firstBoss: 70, // s to the first timed boss in the farm (a map's: 150), × the difficulty's boss timer
+  bossEvery: 80, // s between timed bosses in the farm (a map's: 150), × the difficulty's boss timer
+  waveEvery: [60, 40], // s between encircling waves (farm, fight)
+  fightSpawn: [0.7, 0.3, 1 / 150, 2.2], // boss-fight spawn ×: start, + per phase after 1, + per second of fight, max
+  // loot for a clear (Raid.onEnd)
+  gearChance: [0.2, 0.4, 0.6, 0.8, 1], // chance of a gear piece the hero doesn't own yet, by difficulty
+  markers: 1, // Markers per clear (once per save profile: couch co-op shares one)
 };
+/** The raid currency: an IOU from the family. One per raid cleared, account-wide (Save.markers). */
+export const MARKER = { icon: '🧾', one: 'Marker', many: 'Markers' };
+export const markers = (n) => `${MARKER.icon} ${n} ${Math.abs(n) === 1 ? MARKER.one : MARKER.many}`;
 const STATES = ['farm', 'awaken', 'boss', 'won'];
 const RED = '#ff3a24', BLUE = '#3aa8ff', AMBER = '#ff9a1f';
 
@@ -38,7 +57,15 @@ export class Raid {
     this.phase = 0; // boss phase 1..3 (0 before the boss)
     this.boss = null;
     this.t = 0;
+    this.fightT = 0; // s since the boss came out
     this.warned = new Set();
+    // the farm's timed bosses come sooner and more often than on a map
+    const db = run.diff.boss ?? 1, di = run.diffIndex;
+    run.cfg.bossEvery = RAID.bossEvery;
+    run.nextBoss = RAID.firstBoss * db;
+    run.mobs.cap = RAID.cap[di] ?? 340;
+    this.chaos = RAID.chaos[di] ?? 1;
+    this.eliteT = RAID.eliteEvery[0] * db * 0.6;
   }
 
   get farmLeft() { return Math.max(0, RAID.farm - this.run.time); }
@@ -46,8 +73,33 @@ export class Raid {
   heroes() { return this.run.seats.filter((s) => !s.gone && !s.player.dead); }
   netState() { return [STATES.indexOf(this.state), this.phase]; }
   fromNet(d) { this.state = STATES[d[0]] ?? 'farm'; this.phase = d[1] ?? 0; }
-  /** The director's spawn rate (×), and whether waves / timed bosses come. */
-  spawnMul() { return this.state === 'farm' ? 1 : this.state === 'boss' ? RAID.spawn : 0; }
+  /**
+   * What the director does this frame (Run.updateDirector): spawn × (0 = none: the boss waking,
+   * or down), elite chance ×, s between encircling waves, and whether timed bosses come. Farm:
+   * the difficulty's chaos. Fight: it keeps coming and speeds up with every phase and second.
+   */
+  director() {
+    const st = this.state;
+    if (st !== 'farm' && st !== 'boss') return { spawn: 0 };
+    const [f0, fPh, fSec, fMax] = RAID.fightSpawn;
+    const fight = st === 'boss' ? Math.min(fMax, f0 + fPh * (this.phase - 1) + fSec * this.fightT) : 1;
+    return { spawn: this.chaos * fight, elite: RAID.elite, eliteAdd: 0.01, waveEvery: RAID.waveEvery[st === 'farm' ? 0 : 1], bosses: st === 'farm' };
+  }
+
+  /** Every so often a squad of elites comes in from the yard's edge (farm and fight). */
+  eliteSquad() {
+    const r = this.run, R = this.R;
+    const n = (RAID.squad[r.diffIndex] ?? 2) + (this.phase >= 3 ? 1 : 0);
+    if (r.mobs.alive + n > r.mobs.cap + 20) return;
+    const roster = r.map.roster.filter((m) => m.from <= r.time / 60);
+    const p = r.focusSeat().player, a0 = Math.atan2(p.x, p.z) + rand(-1, 1);
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i - (n - 1) / 2) * 0.35, x = Math.sin(a) * (R - 4), z = Math.cos(a) * (R - 4);
+      const [fx, fz] = r.world.freeSpot(x, z, 1);
+      r.mobs.spawn(pick(roster.slice(-3)).mob, fx, fz, true);
+      r.fx.burst(fx, 0.5, fz, '#ff3a24', 6, 3);
+    }
+  }
 
   /** Dev: skip to `left` seconds before the boss wakes (thugrats.raid.skip()). */
   skip(left = 5) {
@@ -70,7 +122,14 @@ export class Raid {
         else r.toast(`🚨 The Warden wakes up in ${s}s. Grab what you can!`);
       }
       if (left <= 0) this.awaken();
-    } else if (this.state === 'awaken') {
+    } else if (this.state === 'boss') this.fightT += dt;
+    if (this.state === 'farm' || this.state === 'boss') {
+      if ((this.eliteT -= dt) <= 0) {
+        this.eliteT = RAID.eliteEvery[this.state === 'farm' ? 0 : 1] * (r.diff.boss ?? 1) * rand(0.85, 1.15);
+        this.eliteSquad();
+      }
+    }
+    if (this.state === 'awaken') {
       this.t -= dt;
       if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
       if (this.t <= 0) this.spawnBoss();
@@ -108,6 +167,9 @@ export class Raid {
     this.boss = m;
     this.state = 'boss';
     this.phase = 1;
+    this.fightT = 0;
+    this.eliteT = RAID.eliteEvery[1] * (r.diff.boss ?? 1) * 0.75;
+    r.nextWave = r.time + RAID.waveEvery[1] * 0.5; // the first wave of the fight comes early
     r.ui.banner(m.def.name, 'RAID BOSS — dodge everything', true);
     r.shake(0.9);
     sfx('titan');
@@ -116,10 +178,10 @@ export class Raid {
     r.fx.burst(0, 1, 0, '#3a3834', 60, 9, 0.9);
   }
 
-  /** The boss's HP: RAID.hp × difficulty thug HP × (1 + hpPerSeat per extra hero). */
+  /** The boss's HP: RAID.hp × difficulty thug HP × hpDiff × (1 + hpPerSeat per extra hero). */
   bossMaxHp() {
     const r = this.run, n = Math.max(1, r.seats.filter((s) => !s.gone).length);
-    return Math.round(RAID.hp * r.diff.hp * (1 + RAID.hpPerSeat * (n - 1)));
+    return Math.round(RAID.hp * r.diff.hp * (RAID.hpDiff[r.diffIndex] ?? 1) * (1 + RAID.hpPerSeat * (n - 1)));
   }
 
   /** Run.kill: the raid boss is down. */
@@ -138,9 +200,38 @@ export class Raid {
     r.later(5, () => r.end('raid'));
   }
 
-  /** Run.end / endCoop, after the run's own rewards: the hook for raid loot (none yet). */
+  /**
+   * Run.end / endCoop, after the run's own rewards: raid loot for a clear. Every hero rolls for
+   * a gear piece it doesn't own (added to its result's gear, so the end screen and an online
+   * guest's profile get it) and every save profile gets RAID.markers Markers.
+   */
   onEnd(result) {
-    result.raid = { won: this.state === 'won', phase: this.phase, bossHp: this.boss ? Math.max(0, this.boss.hp / this.boss.maxHp) : 1 };
+    const r = this.run, won = this.state === 'won';
+    const chance = RAID.gearChance[r.diffIndex] ?? 1;
+    result.raid = { won, phase: this.phase, bossHp: this.boss ? Math.max(0, this.boss.hp / this.boss.maxHp) : 1, chance, markers: 0 };
+    if (!won) return;
+    const paid = new Set();
+    r.seats.forEach((seat, i) => r.asSeat(seat, () => r.seatSave(seat, () => {
+      const out = result.seats?.[i] ?? result;
+      const roll = this.rollGear(chance);
+      if (roll.piece) out.gear.push({ piece: roll.piece, set: roll.piece.set });
+      const profile = seat.profile ?? 'real';
+      out.markers = paid.has(profile) ? 0 : RAID.markers;
+      if (out.markers) { paid.add(profile); Save.addMarkers(out.markers); }
+      out.raidGear = { chance, piece: roll.piece, missing: roll.missing };
+    })));
+    result.raid.markers = result.seats?.[0]?.markers ?? result.markers;
+    result.raid.gear = (result.seats?.[0] ?? result).raidGear;
+  }
+
+  /** The clear's gear roll for the active seat's hero: any piece of any of its sets it doesn't own. */
+  rollGear(chance) {
+    const r = this.run, id = r.hero.id;
+    const missing = (r.hero.sets ?? []).flatMap((s) => s.pieceList).filter((p) => Save.gearTier(id, p.id) < 0);
+    if (!missing.length || Math.random() >= chance) return { piece: null, missing: missing.length };
+    const piece = pick(missing);
+    Save.unlockGear(id, piece.id);
+    return { piece, missing: missing.length - 1 };
   }
 
   /** Hurt every living hero for whom inside(player) holds by `pct` of their max HP (× difficulty). */

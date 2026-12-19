@@ -99,18 +99,21 @@ No server and no accounts: browsers connect directly (WebRTC). Each friend plays
 A raid is one long fight against a raid boss. It's on the hideout's **Play** tab, under the maps: **⛓️ Raid: The Yard**. Normal is always open; each harder difficulty opens once your hero has cleared any map on the one below it. Solo, couch co-op and online co-op all work (online: the host clicks the raid's difficulty, like a map's).
 
 - **The Yard:** a round prison yard with high walls, smaller than the maps.
-- **Farm (5:00):** the usual waves, XP, gold, chests and the timed boss. No Crime Titans and no Contraband: the Black Market is shut. The timer at the top counts down to the boss (`☠ BOSS IN 4:12`).
-- **The Warden wakes up:** every thug in the yard drops (with its loot), a shockwave warning fills around the drain, then **The Warden** climbs out: 80k HP on Normal, ×the difficulty's thug HP, +120% per extra hero.
-- **The fight:** three phases (ticks at 70% and 40% on the boss bar). Each phase opens with a Lockdown and brings faster, wider attacks. From phase 2, guards and dogs pour in from the walls. A few thugs keep trickling in. Every attack is a ground warning in the Haze look that fills up before it hits. Hits take a share of your max HP (+8% per difficulty step), so dodging matters more than gear:
+- **Farm (5:00):** busier than a map. More thugs and more often, by difficulty (×1 / 1.15 / 1.4 / 1.75 / 2.4 spawn rate and thugs kept up; up to 380 alive at once on Inferno, 340 elsewhere). Elites are 1.8× as common (plus a flat 1%, so they show up from the start), and a squad of elites (2, 3 from Nightmare, 4 on Inferno) comes in from the wall every ~36 s. Timed bosses come at 1:10, then every 1:20 (a map: 2:30 and 2:30), ×the difficulty's boss timer. No Crime Titans and no Contraband: the Black Market is shut. The timer at the top counts down to the boss (`☠ BOSS IN 4:12`).
+- **The Warden wakes up:** every thug in the yard drops (with its loot), a shockwave warning fills around the drain, then **The Warden** climbs out. Solo HP: 100k on Normal, 266k Hard, 646k Nightmare, 1.7M Vendetta, 4.8M Inferno (100k × the difficulty's thug HP × 1 / 1.4 / 1.9 / 2.8 / 4.8), +120% per extra hero. That's a fight of a few minutes for a strong build on Inferno.
+- **The fight:** three phases (ticks at 70% and 40% on the boss bar). Each phase opens with a Lockdown and brings faster, wider attacks. From phase 2, guards and dogs pour in from the walls. **The thugs never stop:** spawns start at 0.7× the farm's and climb with every phase (+0.3) and every second of the fight (+1 per 150 s), up to 2.2×. Encircling waves come every 40 s and elite squads every ~24 s (one more elite in phase 3). On Inferno the yard fills to the cap within a minute. Every attack is a ground warning in the Haze look that fills up before it hits. Hits take a share of your max HP (+8% per difficulty step), so dodging matters more than gear:
   - **Slams:** lines out from the boss (1, then fans of 3 and 5).
   - **Cones:** in front of it (front and back in phase 3).
   - **Shockwaves:** rings in two beats. Stand in a gap for the first beat, then step into a band that just went off before the second.
   - **Chasing puddles:** purple circles that follow a hero, stop for a moment, then burst. One per hero from phase 2.
   - **🔵 Lockdown (the big one):** the whole yard turns red except 2 blue safe zones (3 with 3+ heroes; bigger in co-op, smaller in phase 3). It goes off after 6.5 s. Anyone not standing in a blue zone takes 92% of their max HP. There's always a zone within reach of every hero.
-- **Win or lose:** kill the Warden and the raid is cleared (end screen **Raid Cleared!**). If everyone goes down, it's **Raid Failed**. For now a raid pays what any run pays (hero XP and Rep, a clear's bonus for a win) and records no map clear. Raid loot goes in `Raid.onEnd` (`src/game/raid.js`).
-- **Tuning:** everything is in `RAID` at the top of `src/game/raid.js`: farm length, boss HP and per-hero scaling, phase thresholds, attack gaps, Lockdown timing and damage, thug trickle.
+- **Win or lose:** kill the Warden and the raid is cleared (end screen **Raid Cleared!**). If everyone goes down, it's **Raid Failed**. A raid pays what any run pays (hero XP and Rep, a clear's bonus for a win) and records no map clear.
+- **Raid loot (a clear only, `Raid.onEnd`):**
+  - **A gear roll:** 20% / 40% / 60% / 80% / 100% by difficulty for one piece your hero doesn't own yet, from **any** of its sets (any map). It shows on the end screen and goes in the Gear tab. In co-op every hero rolls for itself.
+  - **🧾 1 Marker:** the raid currency (a Marker is an IOU from the family). Account-wide, saved in `src/save.js` (`Save.markers`, `Save.addMarkers`), shown in the hideout's top bar, on the raid card and on the end screen. Couch co-op shares one save, so it's paid once; each online guest gets its own. Nothing spends Markers yet.
+- **Tuning:** everything is in `RAID` at the top of `src/game/raid.js`: farm length, boss HP (per difficulty and per hero), phase thresholds, attack gaps, Lockdown timing and damage, the director (chaos, thug cap, elites, squads, timed bosses, waves, the fight's spawn ramp) and the loot (gear chance, Markers).
 - **Online:** the host runs the boss. Guests see it as a mob, its attacks as telegraphs (each one carries its look, so the safe zones and the cut-out yard draw the same), and the raid state through the snapshot.
-- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
+- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 16 min on Inferno (~5k DPS). A strong build (~27k DPS) takes about 3 min on Inferno. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
 
 ## The loop
 
@@ -141,7 +144,9 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   hero's own level stat (Lenny +2% gold, Tony +0.3% less damage taken, Boom +0.6% area,
   Ghost +0.3% crit chance, Babyface +1.5% crit damage, Prof +0.4% Recharge Rate) and
   three cards, each about a **different** ability: a new one (up to 5) or an upgrade
-  to one you own. Cards ignore input for 1 s after they pop up, so a stray click or
+  to one you own. Levels past 25 get slower: each one costs 7% more per level over 25
+  (level 35 ×1.7, 45 ×2.4; `xpFor` / `XP_LATE` in `src/game/run.js`), so late runs don't
+  turn into picking cards back to back. Cards ignore input for 1 s after they pop up, so a stray click or
   jump mid-fight can't take one.
 - **Rarity:** grey → green → blue → purple → orange (roll sizes ×1, 1.5, 2.2, 3, 4).
   **Luck** pushes rolls up. Every roll of a stat shrinks the more of it you already

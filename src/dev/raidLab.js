@@ -99,7 +99,7 @@ function raidBot(getRun, seatIndex, dodge) {
   return { move, turn: () => 0, jump: () => false, signature: () => false };
 }
 
-export async function raidLab({ hero = 'lenny', diff = 0, heroes = 1, dodge = true, godFarm = true, god = false, maxSecs = RAID.farm + 900, log = true } = {}) {
+export async function raidLab({ hero = 'lenny', diff = 0, heroes = 1, dodge = true, godFarm = true, god = false, maxSecs = RAID.farm + 1500, log = true } = {}) {
   warmCaches();
   const restore = Save.sandbox(freshProfile());
   silenceSfx(true);

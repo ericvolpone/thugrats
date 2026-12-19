@@ -22,8 +22,13 @@ import { sfx } from '../audio.js';
 import { Seat, seatAccessors } from './seat.js';
 import { rand, TAU, pick, weighted, clamp } from '../util.js';
 
-/** XP needed to go from in-run level L to L+1. */
-export const xpFor = (L) => Math.round(6 + 6 * (L - 1) + 0.8 * (L - 1) ** 2);
+/**
+ * XP needed to go from in-run level L to L+1. Up to 25 it's the old curve; past 25 each level
+ * costs 7% more per level over 25 (level 35: ×1.7, 45: ×2.4), so late runs, with their crowds
+ * and +XP items, don't turn into picking cards back to back.
+ */
+export const XP_LATE = { from: 25, per: 0.07 };
+export const xpFor = (L) => Math.round((6 + 6 * (L - 1) + 0.8 * (L - 1) ** 2) * (1 + XP_LATE.per * Math.max(0, L - XP_LATE.from)));
 
 /**
  * One run on one map. Owns the scene and every system; abilities and items talk
@@ -1007,8 +1012,9 @@ export class Run {
     const alive = this.mobs.alive;
     // co-op: more heroes, more thugs (both the spawn rate and how many it keeps alive)
     let co = this.seats.length > 1 ? this.coopScale().spawn : 1;
-    const raidMul = this.raid ? this.raid.spawnMul() : 1; // raids: fewer thugs during the boss, none while it wakes / after
-    if (this.raid) { co *= raidMul; if (!raidMul) return; }
+    // raids (Raid.director): busier than a map; none while the boss wakes or once it's down
+    const rd = this.raid?.director();
+    if (rd) { co *= rd.spawn; if (!rd.spawn) return; }
     const target = Math.min(this.mobs.cap, (18 + tm * 22) * this.diff.spawn * (feds ? 1.5 : 1) * co);
     const rate = (1.6 + tm * 1.15) * this.diff.spawn * (feds ? 2.5 : 1) * co;
     this.spawnAcc += dt * rate * (alive < target ? 1 : 0.1);
@@ -1016,7 +1022,7 @@ export class Run {
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       const r = weighted(roster);
-      const elite = Math.random() < (0.004 + tm * 0.0028) * (this.diff.elite ?? 1);
+      const elite = Math.random() < Math.min(0.12, (0.004 + tm * 0.0028) * (this.diff.elite ?? 1) * (rd?.elite ?? 1) + (rd?.eliteAdd ?? 0));
       const [x, z] = this.spawnPoint();
       const pack = !elite && Math.random() < 0.22 ? Math.floor(rand(3, 6)) : 1;
       for (let i = 0; i < pack; i++) this.mobs.spawn(r.mob, x + rand(-1.5, 1.5), z + rand(-1.5, 1.5), elite);
@@ -1028,21 +1034,23 @@ export class Run {
     }
 
     // encircling wave every minute
-    if (this.time >= this.nextWave && raidMul >= 1) {
-      this.nextWave += 60;
+    if (this.time >= this.nextWave) {
+      this.nextWave += rd?.waveEvery ?? 60;
       const r = roster[0];
-      const n = Math.min(70, Math.round((20 + tm * 4) * this.diff.spawn));
+      // raids: bigger waves (× the chaos), but never far past the thug cap
+      let n = Math.min(70, Math.round((20 + tm * 4) * this.diff.spawn));
+      if (rd) n = Math.max(0, Math.min(Math.round(n * rd.spawn), this.mobs.cap + 60 - alive));
       const p = this.focusSeat().player;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU;
         const x = p.x + Math.sin(a) * 22, z = p.z + Math.cos(a) * 22;
         if (Math.abs(x) < this.world.half - 2 && Math.abs(z) < this.world.half - 2 && !this.world.solidAt(x, z, 0.5)) this.mobs.spawn(r.mob, x, z, false);
       }
-      this.toast(`⚠️ They're surrounding you!`);
+      if (n) this.toast(`⚠️ They're surrounding you!`);
     }
 
     // bosses
-    if (!this.bossWarn && this.time >= this.nextBoss - 30 && raidMul >= 1) {
+    if (!this.bossWarn && this.time >= this.nextBoss - 30 && (!rd || rd.bosses)) {
       const [x, z] = pick(this.map.bossSpawns);
       this.bossWarn = { x, z, at: this.nextBoss };
       this.toast(`☠️ A boss arrives in 30s (check the minimap)`);

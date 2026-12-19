@@ -3,7 +3,7 @@ import { HEROES, heroById } from '../heroes/index.js';
 import { createHeroModel, MATS } from '../assets/models.js';
 import { PROPS } from '../assets/props.js';
 import { MAPS, DIFFICULTIES, RAID_MAPS } from '../data/maps.js';
-import { RAID } from '../game/raid.js';
+import { RAID, MARKER, markers } from '../game/raid.js';
 import { TIERS, tierColor } from '../data/tiers.js';
 import { Save, heroXpToNext, HERO_MAX_LEVEL, BUILD_MAX } from '../save.js';
 import { abilityFit } from '../data/buildmap.js';
@@ -20,6 +20,12 @@ import { connectedPads } from '../input.js';
  * the middle (3D), and tabs on the right — Play (maps & difficulty), Talents,
  * Gear and Kit (ability list).
  */
+/** A raid boss's solo HP on difficulty i, short (Raid.bossMaxHp). */
+const fmtBossHp = (i) => {
+  const hp = RAID.hp * DIFFICULTIES[i].hp * (RAID.hpDiff[i] ?? 1);
+  return `raid boss ${hp >= 1e6 ? `${(hp / 1e6).toFixed(1)}M` : `${Math.round(hp / 1000)}k`} HP`;
+};
+
 export class HomeScreen {
   constructor({ onPlay }) {
     this.onPlay = onPlay;
@@ -140,7 +146,7 @@ export class HomeScreen {
     const maxed = prof.level >= HERO_MAX_LEVEL;
     const asc = (n) => (n > 0 ? ` <span class="asc" title="Ascension ${n}">✦${n}</span>` : '');
     this.root.innerHTML = '';
-    const title = el('div', 'home-title', `<h1>THUGRATS</h1><div class="sub">the hideout</div><div class="spacer"></div>`);
+    const title = el('div', 'home-title', `<h1>THUGRATS</h1><div class="sub">the hideout</div><div class="spacer"></div><div class="wallet" title="${MARKER.many}: the raid currency, shared by your whole crew. Clear a raid to earn one. Nothing to spend them on yet.">${markers(Save.markers)}</div>`);
     const mini = el('div', 'roster-mini');
     for (const hh of HEROES) {
       const b = el('button', `${hh.id === this.heroId ? 'sel' : ''} ${hh.locked ? 'locked' : ''}`, hh.locked ? '🔒' : hh.icon ?? '👶');
@@ -443,7 +449,8 @@ export class HomeScreen {
       const card = el('div', 'map-card compact home-raid');
       card.title = `${m.blurb}\nFarm for ${Math.round(RAID.farm / 60)} minutes, then fight the raid boss. No Crime Titans or Contraband.`;
       card.innerHTML = `<div class="mc-top"><h3>⛓️ Raid: ${m.name}<span>CHALLENGE</span></h3></div>
-        <div class="blurb">Farm for ${Math.round(RAID.farm / 60)} min, then <b>${BOSSES.warden.name}</b> wakes up: big telegraphed attacks, three phases, and the Lockdown (stand in a blue zone).</div>
+        <div class="blurb">Farm for ${Math.round(RAID.farm / 60)} min, then <b>${BOSSES.warden.name}</b> wakes up: big telegraphed attacks, three phases, and the Lockdown (stand in a blue zone). The thugs never stop coming.</div>
+        <div class="blurb">Clear it: <b>${MARKER.icon} +${RAID.markers} ${RAID.markers === 1 ? MARKER.one : MARKER.many}</b> and a roll for a gear piece you don't own yet, from any of your sets (${RAID.gearChance.map((c) => `${Math.round(c * 100)}%`).join(' / ')} by difficulty). You have ${markers(Save.markers)}.</div>
         <div class="mc-row"></div>`;
       const diffs = el('div', 'diffs');
       DIFFICULTIES.forEach((d, i) => {
@@ -451,7 +458,7 @@ export class HomeScreen {
         const b = el('button', 'diff-btn', d.name);
         b.style.background = d.color;
         b.disabled = !ok;
-        b.title = ok ? `Thugs ×${d.hp} HP, ×${d.dmg} damage · boss HP ×${d.hp} · hero XP ×${d.heroXp}` : `Clear any map on ${DIFFICULTIES[i - 1].name} first`;
+        b.title = ok ? `Thugs ×${d.hp} HP, ×${d.dmg} damage · ${fmtBossHp(i)} · hero XP ×${d.heroXp} · gear roll ${Math.round((RAID.gearChance[i] ?? 1) * 100)}%` : `Clear any map on ${DIFFICULTIES[i - 1].name} first`;
         b.onclick = () => {
           const L = this.lobby;
           if (netHost && L) {

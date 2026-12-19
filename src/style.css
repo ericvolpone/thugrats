@@ -653,3 +653,4 @@ details.kit-ov > summary b { color: var(--gold); }
 .np-ping { font: 12px ui-monospace, monospace; color: #8fe08f; }
 .np-ping.bad { color: #ff9a6a; }
 .net-err { color: #ff8080; font-size: 13px; margin: 4px 0; }
+.home-title .wallet { color: var(--gold); font-weight: 700; font-size: 15px; background: rgba(0,0,0,0.25); border: 1px solid rgba(242,192,55,0.35); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }

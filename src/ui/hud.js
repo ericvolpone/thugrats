@@ -20,7 +20,7 @@ import { upgradeText } from '../game/stats.js';
 import { CHEST_LIFE } from '../game/pickups.js';
 import { banishKind } from '../game/upgrades.js';
 import { REVIVE_TIME } from '../game/run.js';
-import { RAID } from '../game/raid.js';
+import { RAID, MARKER, markers } from '../game/raid.js';
 import { fmtTime, fmtNum, el } from '../util.js';
 import { heroXpToNext, Save } from '../save.js';
 import { sfx } from '../audio.js';
@@ -941,7 +941,7 @@ export class Hud {
       const lvl = st.levels > 0 ? ` · <b style="color:var(--gold)">LEVEL UP ${st.before} → ${st.after}</b>` : '';
       const gear = st.gear.map((g) => `<div>🎁 <b>${g.piece.icon} ${g.piece.name}</b> <small>${g.set.icon} ${g.set.name}</small></div>`).join('');
       return `<div class="ce" style="--seat:${SEAT_COLORS[st.seat] ?? '#fff'}"><h3>${st.hero.icon} ${st.hero.name}${st.dev ? ' <small>(dev seat, not saved)</small>' : ''}</h3>
-        <div>⭐ +${st.heroXp} hero XP${lvl}</div>${st.dev && st.rep ? `<div>🤝 +${st.rep} Rep (its own profile)</div>` : ''}${gear}
+        <div>⭐ +${st.heroXp} hero XP${lvl}</div>${st.dev && st.rep ? `<div>🤝 +${st.rep} Rep (its own profile)</div>` : ''}${st.markers ? `<div>${MARKER.icon} +${st.markers} ${st.markers === 1 ? MARKER.one : MARKER.many}${st.dev ? ' (its own profile)' : ''}</div>` : ''}${gear}
         <div class="ce-sub">${fmtNum(Math.round(total))} damage${st.downs ? ` · 💀 down ${st.downs}×` : ''}${st.revives ? ` · 💚 revived ${st.revives}×` : ''}</div>${top}</div>`;
     }).join('')}</div>`;
   }
@@ -960,6 +960,10 @@ export class Hud {
     }).join('');
     const gear = (res.gear ?? []).map((g) => `<div class="reward">🎁 Gear drop! <b>${g.piece.icon} ${g.piece.name}</b> <span style="color:var(--muted);font-size:13px">${g.piece.slot} · ${g.set.icon} ${g.set.name} set</span><br><span style="color:var(--muted);font-size:13px">Wear it in the hideout's Gear tab.</span></div>`).join('');
     const lvl = res.levels > 0 ? ` — <b style="color:var(--gold)">LEVEL UP! ${res.before} → ${res.after}</b> (+${res.levels} talent point${res.levels > 1 ? 's' : ''})` : '';
+    // raid clear loot (Raid.onEnd): Markers and the gear roll (a hit shows as a gear drop below)
+    const rl = raid && res.raid?.won ? res.raid : null, rg = rl?.gear;
+    const roll = !rl ? '' : `Gear roll (${Math.round(rl.chance * 100)}%): ${rg ? (rg.piece ? `<b>${rg.piece.icon} ${rg.piece.name}</b>!` : rg.missing ? 'no piece this time' : 'you already own every piece') : 'see your gear below'}`;
+    const raidLoot = !rl ? '' : `<div class="reward">${MARKER.icon} +${rl.markers ?? 0} ${rl.markers === 1 ? MARKER.one : MARKER.many} <span style="color:var(--muted);font-size:13px">(raid currency, account-wide: you have ${markers(Save.markers)})</span><br><span style="color:var(--muted);font-size:13px">🎲 ${roll}</span></div>`;
     panel.innerHTML = `
       <div class="end-head ${res.victory ? '' : 'lose'}"><h2>${raid ? (res.victory ? 'Raid Cleared!' : raid.state === 'boss' ? 'Raid Failed' : 'Busted!') : res.evac ? 'Got Out Clean!' : res.victory ? 'Map Cleared!' : 'Busted!'}</h2>
       <p style="color:var(--muted);margin:0">${raid ? (res.victory ? `The Warden is down. ${run.map.name} (${run.diff.name}) raid cleared.` : raid.state === 'boss' ? `The Warden won this one (phase ${raid.phase}/3). Learn the dance and come back.` : `${run.hero.name.split(' ')[0]} never got to the Warden.`) : res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
@@ -968,6 +972,7 @@ export class Hud {
       <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${raid ? `${res.victory ? '✓' : '✕'}<span>raid boss</span>` : `${run.titanKills}/${run.titans.length}<span>titans</span>`}</div></div>
       ${res.seats ? '' : `<div class="reward">⭐ +${res.heroXp} hero XP${lvl}</div>`}
       <div class="reward">🤝 +${res.rep} Rep <span style="color:var(--muted);font-size:13px">(account-wide — spend it in the hideout's Rep tab)</span></div>
+      ${raidLoot}
       ${res.seats ? this.coopRewards(res) : `${gear}
       <h3 style="color:var(--gold);margin:12px 0 6px;font-size:16px">Damage by ability</h3>${dmgRows || '<div class="note">No damage dealt.</div>'}`}
       <div class="row"><button class="btn" id="end-home" data-default>Back to the Hideout</button><button class="btn ghost" id="end-retry">Run it back</button></div>`;

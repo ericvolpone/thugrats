@@ -38,9 +38,9 @@ function migrate(raw) {
 function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw && raw.v >= 1 && raw.v <= 3) return { rep: 0, repTotal: 0, account: {}, ...migrate(raw) };
+    if (raw && raw.v >= 1 && raw.v <= 3) return { rep: 0, repTotal: 0, markers: 0, account: {}, ...migrate(raw) };
   } catch { /* corrupt or blocked storage */ }
-  return { v: 3, heroes: {}, clears: {}, rep: 0, repTotal: 0, account: {}, settings: { sfx: 0.8, music: 0.5, shake: true } };
+  return { v: 3, heroes: {}, clears: {}, rep: 0, repTotal: 0, markers: 0, account: {}, settings: { sfx: 0.8, music: 0.5, shake: true } };
 }
 
 let data = load();
@@ -191,6 +191,12 @@ export const Save = {
     data.repTotal += n;
     write();
   },
+  // ── account-wide Markers (raid currency: one per raid cleared; nothing spends them yet) ──
+  get markers() { return data.markers ?? 0; },
+  addMarkers(n) {
+    data.markers = (data.markers ?? 0) + n;
+    write();
+  },
   /** Level of an account upgrade (0 = not bought). */
   acct(id) { return data.account[id] ?? 0; },
   /** Buy the next level of an upgrade def; returns false if unaffordable. */
@@ -210,15 +216,16 @@ export const Save = {
   setSigManual(on) { data.settings.sigManual = !!on; write(); },
   saveSettings() { write(); },
   wipe() {
-    data = { v: 3, heroes: {}, clears: {}, rep: 0, repTotal: 0, account: {}, settings: data.settings };
+    data = { v: 3, heroes: {}, clears: {}, rep: 0, repTotal: 0, markers: 0, account: {}, settings: data.settings };
     write();
   },
   write,
-  /** Online co-op guest: take the host's result for my hero (its copy of my hero's entry, after the run) plus the Rep earned. */
-  applyNetResult(heroId, entry, rep = 0) {
+  /** Online co-op guest: take the host's result for my hero (its copy of my hero's entry, after the run) plus the Rep and Markers earned. */
+  applyNetResult(heroId, entry, rep = 0, markers = 0) {
     if (entry && typeof entry === 'object') data.heroes[heroId] = entry;
     data.rep += rep;
     data.repTotal += rep;
+    data.markers = (data.markers ?? 0) + (markers | 0);
     write();
   },
   /** Dev only (smoke runs): use `profile` in memory, never written; returns a restore function. */
