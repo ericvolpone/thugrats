@@ -45,6 +45,8 @@ export class Hud {
       if (act === 'resume') this.togglePause(false);
       if (act === 'quit') { this.togglePause(false); this.run?.end('quit'); }
       if (act === 'sig-auto' || act === 'sig-manual') { Save.setSigManual(act === 'sig-manual'); this.syncSigSetting(); }
+      if (act?.startsWith('gfx:')) { Save.setGroundFx(act === 'gfx:1'); this.syncOptions(); }
+      if (act?.startsWith('stash:')) { const [, i, on] = act.split(':'); this.setStash(+i, on === '1'); this.syncOptions(); }
     });
     // the shared buttons act for seat 0 (co-op draws a set of buttons per hero instead); an online guest sends them to the host
     const act = (k) => {
@@ -223,6 +225,54 @@ export class Hud {
     this.highlight([]);
     if (on) this.$('pause-build').innerHTML = r.asSeat(r.localSeat, () => this.buildHtml(r));
     this.syncSigSetting();
+    this.syncOptions();
+  }
+
+  /**
+   * The players on this screen, for per-player settings: [{key, seat, label}]. key is the save
+   * slot of the setting (Save.stash(key)): 0 = you (P1, or an online guest), 1+ = couch players.
+   */
+  localPlayers() {
+    const r = this.run;
+    if (!r) return [];
+    if (r.puppet) return [{ key: 0, seat: r.localSeat, label: '' }];
+    const local = r.seats.filter((s) => s.index === 0 || (!s.peer && !s.profile && s.input && s.input !== 'mirror'));
+    return local.map((s) => ({ key: s.index, seat: s, label: local.length > 1 ? `P${s.index + 1} ` : '' }));
+  }
+
+  /** Pause menu: Stash Upgrades for local player `key` (an online guest's goes to the host, Puppet.syncStash). */
+  setStash(key, on) {
+    const r = this.run;
+    Save.setStash(key, on);
+    if (!r || r.puppet) return;
+    const pl = this.localPlayers().find((x) => x.key === key);
+    if (pl) r.setStash(pl.seat, on);
+  }
+
+  /** Pause menu: Ground effects and each local player's Stash Upgrades. */
+  syncOptions() {
+    const box = this.$('opt-settings');
+    if (!box || !this.run) return;
+    const g = Save.groundFx();
+    const btn = (act, text, on) => `<button class="btn small ${on ? '' : 'ghost'}" data-act="${act}">${text}</button>`;
+    box.innerHTML = `<div class="sig-setting" title="Hide the burning / gassy / sticky patches abilities leave on the ground. They still do their damage; this only stops new ones being drawn (it helps the frame rate a lot with big area builds).">
+        <span>Ground effects</span>${btn('gfx:1', 'Show', g)}${btn('gfx:0', 'Hide', !g)}</div>`
+      + this.localPlayers().map(({ key, seat, label }) => {
+        const on = Save.stash(key), keys = seat.index === 0 || this.run.puppet ? 'G / Ⓧ' : 'Ⓧ / U';
+        return `<div class="sig-setting" title="Stash: level-up cards wait instead of popping up. Press ${keys} to open them all, back to back."><span>${label}Level-up cards</span>${btn(`stash:${key}:0`, 'Instant', !on)}${btn(`stash:${key}:1`, `Stash (${keys})`, on)}</div>`;
+      }).join('');
+  }
+
+  /** HUD: how many level-up cards each local player has stashed. */
+  updateStashCount() {
+    const r = this.run, el = this.$('stash-count');
+    if (!el || !r) return;
+    const list = r.puppet
+      ? [{ label: '', n: r.puppet.stashCount(), on: Save.stash(0), keys: 'G / Ⓧ' }]
+      : this.localPlayers().map(({ seat, label }) => ({ label, n: seat.stashQ.length, on: seat.stashOn, keys: seat.index === 0 ? 'G / Ⓧ' : 'Ⓧ / U' }));
+    const shown = list.filter((x) => x.on || x.n);
+    const txt = shown.map((x) => `${x.label}📦 ${x.n} upgrade${x.n === 1 ? '' : 's'} stashed${x.n ? ` · ${x.keys}` : ''}`).join('   ');
+    if (txt !== this.stashTxt) { this.stashTxt = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); el.classList.toggle('ready', shown.some((x) => x.n)); }
   }
 
   /** Auto / Manual buttons for signature moves (pause menu). */
@@ -319,6 +369,7 @@ export class Hud {
     const s = r.stats;
     this.$('xpbar').querySelector('i').style.width = `${(r.xp / r.xpNext) * 100}%`;
     this.$('xpbar').querySelector('span').textContent = `LV ${r.level}`;
+    this.updateStashCount();
     const hp = this.$('hpbar');
     hp.querySelector('i').style.width = `${(p.hp / s.maxHp) * 100}%`;
     hp.querySelector('b').style.width = `${Math.min(100, (p.shield / s.maxHp) * 100)}%`;

@@ -87,7 +87,7 @@ function startRun(heroId, mapId, diff, p2 = null) {
   run = new Run({ hero: heroById(heroId), map: mapById(mapId), diff, input, ui: hud.api });
   // couch co-op: player 2 = second pad (or IJKL keys) on their hero's real save; P1 keeps keyboard + first pad
   input.padSlot = p2 ? 0 : null;
-  if (p2) run.addSeat(heroById(p2), { input: new SeatInput(input, 1) });
+  if (p2) run.addSeat(heroById(p2), { input: new SeatInput(input, 1) }).stashOn = Save.stash(1);
   hud.attach(run);
   input.setTouchEnabled(true);
   active = 'run';

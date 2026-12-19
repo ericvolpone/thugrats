@@ -14,6 +14,7 @@ import { levelOffers, itemOffers, contraOffers, itemGain, itemMaxed, banishKind,
 import { MOBS, BOSSES } from '../data/mobs.js';
 import { DIFFICULTIES, MAP_DEFAULTS } from '../data/maps.js';
 import { Save } from '../save.js';
+import { IS_TOUCH } from '../device.js';
 import { RunLog } from './runlog.js';
 import { setSeeThrough } from './seeThrough.js';
 import { Evac, EVAC_BONUS } from './evac.js';
@@ -51,6 +52,16 @@ export const REVIVE_HP = 0.3;
 export const REVIVE_INVULN = 1;
 /** Co-op camera: zoom out from CAM_SPREAD0 m of hero spread at CAM_ZOOM_PER per m, up to CAM_ZOOM_MAX. */
 const CAM_SPREAD0 = 8, CAM_ZOOM_PER = 1 / 14, CAM_ZOOM_MAX = 1.6;
+/**
+ * Player camera (desktop / controller; touch keeps the default): an orbit around a point just
+ * ahead of the hero. Pitch = elevation of the camera above that point; the default (and the
+ * old fixed camera) is atan(13.2 / 14) ≈ 43° at CAM_DIST0 ≈ 19 m. Low pitch is a third-person
+ * view over the shoulder; zoom scales the distance. Couch co-op can't tilt as low (the frame
+ * has to hold everyone) and never zooms in past what fits the group.
+ */
+export const CAM_PITCH0 = Math.atan2(13.2, 14), CAM_DIST0 = Math.hypot(13.2, 14);
+const CAM_PITCH_MIN = 0.16, CAM_PITCH_MIN_COOP = 0.45, CAM_PITCH_MAX = 1.3; // ≈ 9° / 26° / 74°
+const CAM_ZOOM_MIN = 0.4, CAM_ZOOM_UMAX = 1.6;
 /** Co-op soft tether: past TETHER_SOFT m from the others, moving further away is damped, fully at TETHER_HARD. */
 const TETHER_SOFT = 15, TETHER_HARD = 19;
 
@@ -79,6 +90,11 @@ export class Run {
     this.camDist = 1;
     this.camYaw = 0; // 0 = looking north (−Z)
     this.camY = 0;
+    const cam = IS_TOUCH ? null : Save.cam(); // the player's tilt / zoom, kept between runs
+    this.camPitch = clamp(cam?.pitch ?? CAM_PITCH0, CAM_PITCH_MIN, CAM_PITCH_MAX);
+    this.camZoomU = clamp(cam?.zoom ?? 1, CAM_ZOOM_MIN, CAM_ZOOM_UMAX);
+    this.camZoomS = this.camZoomU; // smoothed
+    this.fogBase = [this.scene.fog.near, this.scene.fog.far];
     this.shakeAmt = 0;
 
     // state
@@ -149,6 +165,7 @@ export class Run {
     // raid maps (data/maps.js RAID_MAPS): farm, then a raid boss (game/raid.js); no Feds
     this.raid = map.raid ? new Raid(this) : null;
     if (this.raid) this.cfg.duration = Infinity;
+    this.seats[0].stashOn = Save.stash(0); // Stash Upgrades (pause menu); couch P2 / online guests set theirs as they join
   }
 
   // ── accessors used by abilities/items ──────────────────────
@@ -789,7 +806,7 @@ export class Run {
         const ls = seat.hero.levelStat;
         if (ls) lb.hero += ls.per;
         seat.player.hp += 3;
-        seat.queue.push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck${ls ? `, ${ls.text}` : ''}` });
+        (seat.stashOn ? seat.stashQ : seat.queue).push({ kind: 'level', reason: `Level ${this.level}!  +3 max HP, +1% damage, +1 luck${ls ? `, ${ls.text}` : ''}` });
       }
       sfx('levelup', 0.15);
       for (const seat of this.seats) this.fx.ring(seat.player.x, seat.player.z, 3, '#58c4ff', 0.5);
@@ -834,6 +851,27 @@ export class Run {
     return true;
   }
 
+  /**
+   * Stash Upgrades (per seat): on, level-up cards wait in seat.stashQ; off, any waiting ones come
+   * up now. Online guests set theirs through the host ('stash' message).
+   */
+  setStash(seat, on) {
+    seat.stashOn = !!on;
+    if (!seat.stashOn) this.burnStash(seat);
+  }
+  /** Open every stashed level-up card: they come up back to back (no pick lock after the first). */
+  burnStash(seat) {
+    if (!seat.stashQ.length) return false;
+    seat.queue.push(...seat.stashQ);
+    seat.stashQ = [];
+    return true;
+  }
+  /** The pick lock for a card set opening now: none if this hero just picked (the next card of a chain). */
+  pickLock(seat) {
+    const now = performance.now();
+    return now - seat.lastPick < 400 ? 0 : now + PICK_LOCK_MS;
+  }
+
   /** Solo: the seat whose card is up next (co-op uses openSeatChoices: everyone picks at once). */
   nextChoiceSeat() {
     if (this.seats.some((s) => s.choice)) return null;
@@ -845,7 +883,7 @@ export class Run {
     this.useSeat(seat);
     const q = this.queue.shift();
     const cards = this.offersFor(q);
-    this.choice = { ...q, cards, lockUntil: performance.now() + PICK_LOCK_MS };
+    this.choice = { ...q, cards, lockUntil: this.pickLock(seat) };
     this.paused = true;
     this.ui.showChoice(this.choice);
   }
@@ -861,7 +899,7 @@ export class Run {
       if (s.choice || !s.queue.length || (s.player.dead && !s.player.downed) || s.left != null) continue; // (online: a dropped guest picks nothing)
       this.asSeat(s, () => {
         const q = this.queue.shift();
-        this.choice = { ...q, cards: this.offersFor(q), lockUntil: performance.now() + PICK_LOCK_MS };
+        this.choice = { ...q, cards: this.offersFor(q), lockUntil: this.pickLock(s) };
       });
       opened = true;
     }
@@ -936,6 +974,7 @@ export class Run {
     }
     sfx('select');
     this.choice = null;
+    this.seat.lastPick = performance.now();
     if (this.seats.length > 1) {
       // co-op: this hero's next card comes straight up; play resumes once every seat has picked
       if (this.time >= (this.choiceHold ?? 0) && this.openSeatChoices()) return;
@@ -1094,6 +1133,7 @@ export class Run {
       }
     }
     if (this.paused || this.ended) {
+      this.input?.camLook?.(0); // drop tilt / zoom made while a menu was up
       this.updateCamera(0);
       return;
     }
@@ -1112,7 +1152,7 @@ export class Run {
     }
 
     // camera-relative movement: forward = away from the camera (input drives seat 0 for now)
-    this.camYaw += this.input.turn(dt);
+    this.steerCamera(this.input, dt);
     // other seats: their own input, 'mirror' (seat 0's stick and jump) or none (stand still)
     let mv0 = { x: 0, y: 0 }, jump0 = false;
     for (const seat of this.seats) {
@@ -1222,33 +1262,90 @@ export class Run {
       if (home) this.sigPress0 = press;
       if (this.hero.signature && this.sigReady() && (!Save.sigManual() || press)) this.useSignature();
     }
+    // Stash Upgrades: G / Ⓧ opens the stashed cards (each seat's own input; 'mirror' seats don't)
+    const src2 = this.seat === this.seats[0] ? this.input : this.seat.input;
+    if (src2 !== 'mirror' && src2?.stash?.()) this.burnStash(this.seat);
+  }
+
+  /** Turn, tilt and zoom the camera from `input` (seat 0's, or an online guest's own); tilt / zoom are saved after a pause. */
+  steerCamera(input, dt) {
+    if (!input) return;
+    this.camYaw += input.turn?.(dt) ?? 0;
+    const l = input.camLook?.(dt);
+    if (!l) return;
+    const p0 = this.camPitch, z0 = this.camZoomU;
+    if (l.reset) { this.camPitch = CAM_PITCH0; this.camZoomU = 1; }
+    this.camPitch = clamp(this.camPitch + l.tilt, CAM_PITCH_MIN, CAM_PITCH_MAX);
+    this.camZoomU = clamp(this.camZoomU * Math.exp(l.zoom), CAM_ZOOM_MIN, CAM_ZOOM_UMAX);
+    if (this.camPitch !== p0 || this.camZoomU !== z0) this.camSaveT = 0.8;
+    else if (this.camSaveT > 0 && (this.camSaveT -= dt) <= 0) Save.setCam({ pitch: this.camPitch, zoom: this.camZoomU });
   }
 
   updateCamera(dt) {
     const p = this.localSeat.player; // solo: the hero; co-op: frame every hero (downed ones too: someone has to get them up)
-    let fx = p.x, fz = p.z, fy = p.ground + Math.max(0, p.y - p.ground) * 0.3, zoom = 1;
-    if (this.seats.length > 1 && !this.puppet) { // an online guest follows its own hero
+    let fx = p.x, fz = p.z, fy = p.ground + Math.max(0, p.y - p.ground) * 0.3;
+    const couch = this.seats.length > 1 && !this.puppet; // an online guest follows its own hero
+    let zoom = this.camZoomU, pitch = this.camPitch;
+    if (couch) {
       const ps = this.seats.filter((s) => !s.gone).map((s) => s.player);
       fx = ps.reduce((a, q) => a + q.x, 0) / ps.length;
       fz = ps.reduce((a, q) => a + q.z, 0) / ps.length;
       fy = ps.reduce((a, q) => a + q.ground, 0) / ps.length;
       const spread = 2 * Math.max(...ps.map((q) => Math.hypot(q.x - fx, q.z - fz)));
-      const want = Math.min(CAM_ZOOM_MAX, 1 + Math.max(0, spread - CAM_SPREAD0) * CAM_ZOOM_PER);
-      this.camZoom = (this.camZoom ?? 1) + (want - (this.camZoom ?? 1)) * Math.min(1, dt * 3);
+      // what it takes to frame everyone (1 = the old default at CAM_SPREAD0); zooming in stops there
+      const need = spread <= CAM_SPREAD0 ? Math.max(0.55, spread / CAM_SPREAD0) : Math.min(CAM_ZOOM_MAX, 1 + (spread - CAM_SPREAD0) * CAM_ZOOM_PER);
+      zoom = Math.min(Math.max(zoom, need), Math.max(zoom, CAM_ZOOM_MAX));
+      pitch = Math.max(pitch, CAM_PITCH_MIN_COOP);
       this.camFx ??= fx; this.camFz ??= fz;
       this.camFx += (fx - this.camFx) * Math.min(1, dt * 8);
       this.camFz += (fz - this.camFz) * Math.min(1, dt * 8);
-      fx = this.camFx; fz = this.camFz; zoom = this.camZoom;
+      fx = this.camFx; fz = this.camFz;
     }
-    const k = this.camDist * zoom;
+    this.camZoomS += (zoom - this.camZoomS) * Math.min(1, dt * (couch ? 3 : 10));
+    this.camPitchS = (this.camPitchS ?? pitch) + (pitch - (this.camPitchS ?? pitch)) * Math.min(1, dt * 12);
+    if (!dt) { this.camZoomS = zoom; this.camPitchS = pitch; } // paused / first frame: be there
+    pitch = this.camPitchS;
+    const k = this.camDist * this.camZoomS;
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.5);
     const s = this.shakeAmt;
     // follow the surface you're standing on, not every bit of jump height
     this.camY += (fy - this.camY) * Math.min(1, dt * 6);
     const sy = Math.sin(this.camYaw), cy = Math.cos(this.camYaw);
-    const D = 12.5 * k;
-    this.camera.position.set(fx + sy * D + rand(-s, s), 14 * k + this.camY, fz + cy * D + rand(-s, s));
-    this.camera.lookAt(fx - sy * 1.5, 0.8 + this.camY, fz - cy * 1.5);
+    // tilted low, aim higher and further ahead: the hero sits low in the frame, looking past them
+    const low = clamp((CAM_PITCH0 - pitch) / (CAM_PITCH0 - CAM_PITCH_MIN), 0, 1);
+    const ahead = 1.5 + 2.5 * low, ty = 0.8 + 1.0 * low + this.camY;
+    const tx = fx - sy * ahead, tz = fz - cy * ahead;
+    // keep the camera out of buildings and the ground: if it would sit inside one, tilt it up over
+    // the roof (snaps up, eases back down); still blocked at the steepest tilt, slide it in toward the
+    // hero's head. Walls between the camera and the hero are left to the see-through cutout.
+    const want = CAM_DIST0 * k, w = this.world;
+    const at = (pt) => [tx + sy * Math.cos(pt) * want, ty + Math.sin(pt) * want, tz + cy * Math.cos(pt) * want];
+    let lift = 0, pull = 0;
+    if (w) {
+      for (let pt = pitch; ; pt = Math.min(CAM_PITCH_MAX, pt + 0.05)) {
+        const [x, y, z] = at(pt);
+        if (!w.camSolid(x, z, y)) { lift = pt - pitch; break; }
+        if (pt >= CAM_PITCH_MAX) { lift = pt - pitch; pull = 1; break; }
+      }
+      this.camLift ??= 0;
+      this.camLift += (lift - this.camLift) * (dt ? Math.min(1, dt * (lift > this.camLift ? 10 : 2.5)) : 1);
+    }
+    let [cx, cyy, cz] = at(pitch + (this.camLift ?? 0));
+    if (pull) {
+      const px = fx, py = this.camY + 1.6, pz = fz;
+      for (let i = 1; i <= 16; i++) {
+        const f = i / 16, x = cx + (px - cx) * f, y = cyy + (py - cyy) * f, z = cz + (pz - cz) * f;
+        if (!w.camSolid(x, z, y) || i === 16) { pull = Math.min(f, 0.85); break; }
+      }
+      cx += (px - cx) * pull; cyy += (py - cyy) * pull; cz += (pz - cz) * pull;
+    }
+    this.camera.position.set(cx + rand(-s, s), cyy, cz + rand(-s, s));
+    this.camera.lookAt(tx, ty, tz);
+    // low angles see much further across the map: push the fog back a little (it's only uniforms)
+    if (this.fogBase) {
+      this.scene.fog.near = this.fogBase[0] + 12 * low;
+      this.scene.fog.far = this.fogBase[1] + 30 * low;
+    }
     // the cutout stays on seat 0 (always visible); zoomed out, its area cutaway widens with the zoom
     setSeeThrough(this.camera, p.x, p.y + 1, p.z, k, p.ground);
   }

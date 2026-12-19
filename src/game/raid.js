@@ -22,7 +22,7 @@ export const RAID = {
   farm: 300, // s before the boss wakes
   awaken: 4.5, // s of entrance
   hp: 100000, // boss HP, × difficulty thug HP × hpDiff, × (1 + hpPerSeat per extra hero)
-  hpDiff: [1, 1.4, 1.9, 2.8, 4.8], // extra boss HP by difficulty: 100k / 266k / 646k / 1.7M / 4.8M solo
+  hpDiff: [1, 1.4, 1.9, 3, 7], // extra boss HP by difficulty: 100k / 329k / 874k / 2.55M / 10.15M solo
   hpPerSeat: 1.2,
   phases: [0.7, 0.4], // HP fractions where phase 2 and 3 start
   gap: [2.3, 1.8, 1.4], // s between attacks, by phase

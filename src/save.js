@@ -211,9 +211,18 @@ export const Save = {
     return true;
   },
   settings() { return data.settings; },
+  /** Ground effects (combat zones: fire, gas, cement...) are drawn unless turned off; their damage always applies. */
+  groundFx() { return data.settings?.groundFx !== false; },
+  setGroundFx(on) { data.settings ??= {}; data.settings.groundFx = !!on; write(); },
+  /** Stash level-up cards (open them with G / Ⓧ) instead of getting them as you level. Per local player: 0 = you (P1), 1 = couch P2... */
+  stash(i = 0) { return !!data.settings?.stash?.[i]; },
+  setStash(i, on) { data.settings ??= {}; data.settings.stash = { ...data.settings.stash, [i]: !!on }; write(); },
   /** Signature moves fire on their own at a full meter unless set to manual (Y / F / ★). */
   sigManual() { return !!data.settings.sigManual; },
   setSigManual(on) { data.settings.sigManual = !!on; write(); },
+  /** In-run camera tilt / zoom (desktop / controller): {pitch, zoom} or null (default view). */
+  cam() { const c = data.settings?.cam; return c && Number.isFinite(c.pitch) && Number.isFinite(c.zoom) ? c : null; },
+  setCam(c) { data.settings ??= {}; data.settings.cam = { pitch: +c.pitch.toFixed(3), zoom: +c.zoom.toFixed(3) }; write(); },
   saveSettings() { write(); },
   wipe() {
     data = { v: 3, heroes: {}, clears: {}, rep: 0, repTotal: 0, markers: 0, account: {}, settings: data.settings };

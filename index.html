@@ -22,6 +22,7 @@
     <!-- in-run -->
     <div id="hud" class="hidden">
       <div id="xpbar"><i></i><span></span></div>
+      <div id="stash-count" class="hidden"></div>
       <div class="hud-top">
         <div class="hud-left">
           <div id="hpbar"><i></i><b></b><span></span></div>
@@ -83,7 +84,9 @@
         <h2>Paused</h2>
         <div id="pause-build"></div>
         <p class="note" style="text-align:center">Move: WASD / left stick / drag left side · Turn camera: Q E / right stick / drag · Jump: Space / Ⓐ / JUMP button</p>
+        <p class="note desk-only" style="text-align:center">Camera: drag up/down / right stick up/down / R T to tilt (down to a third-person view) · Zoom: mouse wheel / LT RT / − = · Reset: C / middle click / R3</p>
         <div class="sig-setting"><span>Signature move</span><button class="btn small" data-act="sig-auto">Auto</button><button class="btn small" data-act="sig-manual">Manual (Ⓨ / F / ★)</button></div>
+        <div id="opt-settings"></div>
         <div class="row">
           <button class="btn" data-act="resume">Resume</button>
           <button class="btn ghost" data-act="quit">Abandon Run</button>

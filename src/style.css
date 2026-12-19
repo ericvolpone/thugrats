@@ -654,3 +654,9 @@ details.kit-ov > summary b { color: var(--gold); }
 .np-ping.bad { color: #ff9a6a; }
 .net-err { color: #ff8080; font-size: 13px; margin: 4px 0; }
 .home-title .wallet { color: var(--gold); font-weight: 700; font-size: 15px; background: rgba(0,0,0,0.25); border: 1px solid rgba(242,192,55,0.35); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+#stash-count { position: absolute; top: calc(16px + var(--sat)); left: 50%; transform: translateX(-50%); font: 13px 'Lilita One'; color: #cfe6ff; background: rgba(0,0,0,0.5); padding: 2px 10px; border-radius: 999px; pointer-events: none; white-space: nowrap; z-index: 3; }
+#stash-count.ready { color: var(--gold); box-shadow: 0 0 10px rgba(242,192,55,0.45); }
+#stash-count.hidden { display: none; }
+
+/* desktop / controller-only hints (camera tilt + zoom are off on touch devices) */
+body.touch .desk-only { display: none; }

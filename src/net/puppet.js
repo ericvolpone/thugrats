@@ -158,9 +158,11 @@ export class Puppet {
     }
     this.flyShots(dt);
     this.applyChoice();
+    this.syncStash(dt);
     run.telegraphs.update(dt);
     run.fx.update(dt);
-    run.camYaw += this.input?.turn?.(dt) ?? 0;
+    if (run.paused || run.ended) this.input?.camLook?.(0);
+    else run.steerCamera(this.input, dt);
     run.useSeat(this.local);
     run.updateCamera(dt);
   }
@@ -172,6 +174,7 @@ export class Puppet {
     const picking = !!g.choice();
     if (!picking && inp.jump()) g.press('a');
     if (!picking && inp.signature?.()) g.press('y');
+    if (!picking && inp.stash?.()) g.press('x'); // Stash Upgrades: open the stashed cards
     this.sendT += dt;
     const mv = picking || this.run.paused ? { x: 0, y: 0 } : inp.move();
     const sy = Math.sin(this.run.camYaw), cy = Math.cos(this.run.camYaw);
@@ -787,10 +790,24 @@ export class Puppet {
     this.choiceKey = key;
     s.choice = v;
     if (v) {
-      if (fresh) { this.lockUntil = performance.now() + this.lockMs; this.stats.choices++; }
+      // the next card right after a pick (a chain, like a burst of stashed cards): no pick lock
+      if (fresh) { this.lockUntil = performance.now() - (this.lastPickAt ?? -1e9) < 1500 ? 0 : performance.now() + this.lockMs; this.stats.choices++; }
       this.run.ui.showNetChoice?.(v, this);
     } else this.run.ui.hideChoice?.();
   }
+
+  /** Stash Upgrades: my setting lives in my save; tell the host until its snapshot agrees (messages can drop). */
+  syncStash(dt) {
+    if (this.ended) return;
+    this.stashT = (this.stashT ?? 0) - dt;
+    const me = this.guest.dec.seat[this.local.index];
+    const want = Save.stash(0) ? 1 : 0;
+    if (!me || (me.st ?? 0) === want || this.stashT > 0) return;
+    this.stashT = 1;
+    this.guest.t.send('stash', { on: !!want }, this.guest.hostId);
+  }
+  /** How many of my level-up cards wait in the host's stash (HUD). */
+  stashCount() { return this.guest.dec.seat[this.local.index]?.sq ?? 0; }
 
   /** The pick screen's buttons / keys / pad: k = 'pick' (with card i), 'skip', 'reroll', 'banish'. */
   act(k, i = -1) {
@@ -800,7 +817,7 @@ export class Puppet {
     if ((k === 'pick' || k === 'skip') && performance.now() < this.lockUntil) return false;
     const a = { k: k === 'skip' ? 'pick' : k, n: v.n, i: k === 'pick' ? i : -1, at: performance.now() };
     this.send(a);
-    if (a.k === 'pick') { this.pending = a; this.stats.picks++; }
+    if (a.k === 'pick') { this.pending = a; this.stats.picks++; this.lastPickAt = performance.now(); }
     return true;
   }
 

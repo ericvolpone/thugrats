@@ -65,7 +65,7 @@ float seeBayer(vec2 p) {
   vec3 ap = vSeeWorld - uCam;
   float t = dot(ap, dir);
   float fade = 0.0;
-  if (t > 0.0 && t < L - 0.8 && vSeeWorld.y > 0.12) {
+  if (t > 0.0 && t < L - 0.8 && vSeeWorld.y > uFloor + 0.12) { // never the floor the hero stands on (low camera angles graze it)
     float d = length(ap - dir * t);
     float rr = uR * mix(0.55, 1.0, t / L);
     fade = 1.0 - smoothstep(rr * 0.45, rr, d);

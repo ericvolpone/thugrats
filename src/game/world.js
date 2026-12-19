@@ -286,7 +286,7 @@ export class World {
   building(x, z, w, d, h, color, windows = this.th.windows ?? '#ffd77a') {
     if (!this.rectClear(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 1)) return false;
     this.bparts.push(PROPS.building(w, d, h, color, this.seed++, windows).translate(x, 0, z));
-    this.rects.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2, h: 99, kind: 'building' });
+    this.rects.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2, h: 99, vh: h, kind: 'building' }); // vh: the roof (the camera can sit above it)
     return true;
   }
 
@@ -335,8 +335,9 @@ export class World {
       if (!o.skipSouth) sides.push([u + depth / 2, B]);
       for (const [x, z] of sides) {
         const col = pal[Math.floor(this.rnd() * pal.length)];
-        this.bparts.push(PROPS.building(depth, depth, 7 + this.rnd() * 9, col, this.seed++, this.th.windows ?? '#ffd77a').translate(x, 0, z));
-        this.rects.push({ x0: x - depth / 2, z0: z - depth / 2, x1: x + depth / 2, z1: z + depth / 2, h: 99, kind: 'building' });
+        const bh = 7 + this.rnd() * 9;
+        this.bparts.push(PROPS.building(depth, depth, bh, col, this.seed++, this.th.windows ?? '#ffd77a').translate(x, 0, z));
+        this.rects.push({ x0: x - depth / 2, z0: z - depth / 2, x1: x + depth / 2, z1: z + depth / 2, h: 99, vh: bh, kind: 'building' });
       }
     }
   }
@@ -525,6 +526,21 @@ export class World {
       if (y <= (r.y0 ?? 0) || !(x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad)) continue;
       const top = r.ramp ? surf(r, Math.max(r.x0, Math.min(x, r.x1)), Math.max(r.z0, Math.min(z, r.z1))) : r.h;
       if (top > y) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Would the camera at (x, y, z) sit inside something you'd see the inside of (a building below its
+   * roof, a block, a deck slab, the ground)? Buildings count to their drawn roof (vh), not their 99 m
+   * collider; water and round props don't count.
+   */
+  camSolid(x, z, y, pad = 0.3) {
+    if (y < 0.5) return true;
+    for (const r of this.cellAt(x, z).rects) {
+      if (r.kind === 'water' || y <= (r.y0 ?? 0) - 0.3 || !(x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad)) continue;
+      const top = r.vh ?? (r.ramp ? surf(r, Math.max(r.x0, Math.min(x, r.x1)), Math.max(r.z0, Math.min(z, r.z1))) : r.h);
+      if (top > y - 0.4) return true;
     }
     return false;
   }

@@ -5,6 +5,7 @@ import { styleZoneMaterial, ZU } from './zoneStyle.js';
 import { rand, TAU, paint, C } from '../util.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sfx } from '../audio.js';
+import { Save } from '../save.js';
 
 /**
  * Everything the hero's abilities put into the world: bullets, enemy shots,
@@ -213,8 +214,12 @@ export class Combat {
     mesh.rotation.y = rand(0, TAU);
     mesh.scale.setScalar(o.r);
     mesh.renderOrder = 1;
-    this.scene.add(mesh);
-    this.zones.push({ ...o, t: 0, tick: 0, mesh, seat: this.run.seat });
+    // Ground effects off (pause menu): the zone works the same, it just isn't drawn. Read per
+    // cast, so toggling it changes zones cast from then on (stacked transparent zones are what
+    // costs frames: fill rate, not the damage logic)
+    const hidden = !Save.groundFx();
+    if (!hidden) this.scene.add(mesh);
+    this.zones.push({ ...o, t: 0, tick: 0, mesh, hidden, seat: this.run.seat });
   }
 
   trap(o) {
@@ -491,7 +496,7 @@ export class Combat {
       run.useSeat(zn.seat);
       zn.t += dt;
       const fade = Math.min(1, (zn.life - zn.t) / 0.4);
-      const look = ZONE_LOOK[zn.kind];
+      const look = zn.hidden ? null : ZONE_LOOK[zn.kind];
       const base = zn.mesh.material.map ? 0.88 : 0.4;
       zn.mesh.material.opacity = base * fade + (zn.kind === 'fire' ? Math.sin(run.time * 18 + i) * 0.08 : 0);
       if (look) {
@@ -527,7 +532,7 @@ export class Combat {
           zn.tick = 0.5;
           mobs.each(zn.x, zn.z, zn.r, (m) => run.hit(m, zn.dps * 0.5, zn.ability, { noCrit: true, isBurn: zn.kind === 'fire', color: zn.kind === 'fire' ? '#ff9a3d' : '#cfe' }));
         }
-        if (zn.kind === 'fire' && Math.random() < dt * 14 * zn.r) {
+        if (zn.kind === 'fire' && !zn.hidden && Math.random() < dt * 14 * zn.r) {
           const a = rand(0, TAU), r = Math.sqrt(Math.random()) * zn.r;
           run.fx.burst(zn.x + Math.sin(a) * r, 0.2, zn.z + Math.cos(a) * r, Math.random() < 0.5 ? '#ff7a1a' : '#ffd23f', 1, 1.2, 0.5, 1, -3);
         }

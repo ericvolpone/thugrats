@@ -253,30 +253,28 @@
    "diff": "vendetta",
    "god": false,
    "seed": 108,
-   "secs": 39.9,
+   "secs": 32.5,
    "died": true,
    "ended": "died",
-   "level": 4,
-   "kills": 54,
-   "gold": 5,
-   "xp": 44,
+   "level": 3,
+   "kills": 35,
+   "gold": 3,
+   "xp": 24,
    "bossKills": 0,
    "titans": 0,
    "abilities": [
     "haymaker",
-    "ground_pound",
     "folding_chair",
-    "lariat"
+    "bottle"
    ],
    "dmg": {
-    "haymaker": 3432,
-    "folding_chair": 938,
-    "ground_pound": 841,
-    "lariat": 665
+    "haymaker": 3539,
+    "folding_chair": 668,
+    "bottle": 474
    },
    "errors": [],
-   "diedAt": 38.3,
-   "picks": 3,
+   "diedAt": 30.9,
+   "picks": 2,
    "fails": []
   }
  ]

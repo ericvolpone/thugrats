@@ -19,6 +19,10 @@ you press **Ⓨ / F / ★** (**Manual**, set in the pause menu). The hideout's *
 explains each hero: playstyle, meter, signature move, tips and good ability pairs.
 Design notes: [docs/hero-identity.md](docs/hero-identity.md).
 
+**Options (pause menu, saved with your settings):**
+- **Ground effects: Show / Hide.** Hide stops the patches abilities leave on the ground (fire, gas, cement, slime, void...) from being drawn. They still slow, pull and burn exactly the same. It applies to patches cast from then on, so the ones already down fade out normally. Use it when a big area build (Det Cord's burning ground on every blast, say) drops the frame rate: stacked see-through patches are what cost frames on the GPU (at 2880×1800, ~200 overlapping fire patches took a frame from 6.5 ms to 80 ms), not their damage logic (about 1 ms a frame even at 5,000 zone hits a second).
+- **Level-up cards: Instant / Stash.** In Stash mode, level-up cards wait instead of popping up, and a counter under the XP bar shows how many (`📦 12 upgrades stashed · G / Ⓧ`). Press **G** or **Ⓧ** (couch player 2: **Ⓧ** on their pad, or **U**) to open them all, back to back. Chest, boss and Black Market cards still come up right away. Each player has their own setting: couch players each get a row in the pause menu, and an online guest's setting goes to the host. Switching back to Instant opens any that are waiting.
+
 Three.js (WebGL 2) + Vite. All art is procedural low-poly geometry, swappable for
 Blender `.glb` files at runtime (see [public/models/README.md](public/models/README.md)).
 Works on desktop and phones (portrait or landscape).
@@ -36,9 +40,13 @@ Abilities fire on their own; you move, turn the camera and jump.
 | --- | --- | --- | --- |
 | Move | WASD / arrows | left stick | drag on the left part of the screen |
 | Turn camera | Q / E, or drag the mouse | right stick | drag on the right part |
+| Tilt camera (top-down ↔ third-person) | R / T, or drag the mouse up / down | right stick up / down | — |
+| Zoom camera | mouse wheel, or − / = | LT in · RT out | — |
+| Reset camera | C, or middle click | R3 | — |
 | Jump | Space | A | JUMP button |
 | Menus & cards | click, 1/2/3, R reroll, B banish | D-pad/stick + A, X reroll, Y banish, B back, LB/RB tabs | tap |
 | Signature move (Manual mode) | F | Y | ★ button |
+| Open stashed level-up cards (Stash mode) | G (couch P2: U) | X | — |
 | Pause | Esc / P | Start | ❚❚ |
 
 Jumping clears ground telegraphs and enemy shots if timed right, and lands you on
@@ -51,6 +59,11 @@ so they clear the edge you stand on), tilt toward the thug they're flying at, on
 thugs at their height and stop in walls, decks and ramps. On another level, abilities
 only pick thugs you can actually see, so you never waste shots into the floor. Range
 stays horizontal: being up high never shortens your reach.
+
+**Camera tilt and zoom** (desktop / controller; touch keeps the fixed view). The camera orbits a point just ahead of
+your hero: from ~74° (nearly top-down) to ~9° (over the shoulder), at ×0.4–×1.6 the default distance. Tilted low it
+aims higher and further ahead, and pushes the fog back a little. If the camera would end up inside a building or the
+ground it pulls in along its arm. Your tilt and zoom are saved with your settings.
 
 **Camera see-through.** Two dithered cutouts keep the fight visible
 (`src/game/seeThrough.js`):
@@ -79,7 +92,7 @@ Low cover next to you stays solid.
 - **Level-ups:** XP is one shared pool and every hero levels together. Each player picks their own cards on their own panel at the same time; the game waits until everyone has picked.
 - **Downed and revive:** at 0 HP a hero goes down (a ring on the floor). Stand next to them for 3 s to get them up at 30% HP, with 1 s of invulnerability. If everyone is down, the run ends.
 - **Scaling:** with n heroes, thugs have ×(1 + 0.6·(n−1)) HP and spawn ×(1 + 0.35·(n−1)) as fast.
-- **Camera:** frames every hero and zooms out as you spread (up to ×1.6). Past ~15 m apart, walking further from the group gets harder and stops at ~19 m, so nobody leaves the screen. The see-through cutout stays on player 1.
+- **Camera:** frames every hero and zooms out as you spread (up to ×1.6); player 1 can still tilt and zoom, but not below ~26° or closer than fits the group. Past ~15 m apart, walking further from the group gets harder and stops at ~19 m, so nobody leaves the screen. The see-through cutout stays on player 1.
 
 ## Online co-op (2–4 players, over the internet)
 
@@ -100,7 +113,7 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
 
 - **The Yard:** a round prison yard with high walls, smaller than the maps.
 - **Farm (5:00):** busier than a map. More thugs and more often, by difficulty (×1 / 1.15 / 1.4 / 1.75 / 2.4 spawn rate and thugs kept up; up to 380 alive at once on Inferno, 340 elsewhere). Elites are 1.8× as common (plus a flat 1%, so they show up from the start), and a squad of elites (2, 3 from Nightmare, 4 on Inferno) comes in from the wall every ~36 s. Timed bosses come at 1:10, then every 1:20 (a map: 2:30 and 2:30), ×the difficulty's boss timer. No Crime Titans and no Contraband: the Black Market is shut. The timer at the top counts down to the boss (`☠ BOSS IN 4:12`).
-- **The Warden wakes up:** every thug in the yard drops (with its loot), a shockwave warning fills around the drain, then **The Warden** climbs out. Solo HP: 100k on Normal, 266k Hard, 646k Nightmare, 1.7M Vendetta, 4.8M Inferno (100k × the difficulty's thug HP × 1 / 1.4 / 1.9 / 2.8 / 4.8), +120% per extra hero. That's a fight of a few minutes for a strong build on Inferno.
+- **The Warden wakes up:** every thug in the yard drops (with its loot), a shockwave warning fills around the drain, then **The Warden** climbs out. Solo HP: 100k on Normal, 329k Hard, 874k Nightmare, 2.55M Vendetta, 10.15M Inferno (100k × the difficulty's thug HP × 1 / 1.4 / 1.9 / 3 / 7), +120% per extra hero. That's a fight of a few minutes for a strong build on Inferno.
 - **The fight:** three phases (ticks at 70% and 40% on the boss bar). Each phase opens with a Lockdown and brings faster, wider attacks. From phase 2, guards and dogs pour in from the walls. **The thugs never stop:** spawns start at 0.7× the farm's and climb with every phase (+0.3) and every second of the fight (+1 per 150 s), up to 2.2×. Encircling waves come every 40 s and elite squads every ~24 s (one more elite in phase 3). On Inferno the yard fills to the cap within a minute. Every attack is a ground warning in the Haze look that fills up before it hits. Hits take a share of your max HP (+8% per difficulty step), so dodging matters more than gear:
   - **Slams:** lines out from the boss (1, then fans of 3 and 5).
   - **Cones:** in front of it (front and back in phase 3).
@@ -113,7 +126,7 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   - **🧾 1 Marker:** the raid currency (a Marker is an IOU from the family). Account-wide, saved in `src/save.js` (`Save.markers`, `Save.addMarkers`), shown in the hideout's top bar, on the raid card and on the end screen. Couch co-op shares one save, so it's paid once; each online guest gets its own. Nothing spends Markers yet.
 - **Tuning:** everything is in `RAID` at the top of `src/game/raid.js`: farm length, boss HP (per difficulty and per hero), phase thresholds, attack gaps, Lockdown timing and damage, the director (chaos, thug cap, elites, squads, timed bosses, waves, the fight's spawn ramp) and the loot (gear chance, Markers).
 - **Online:** the host runs the boss. Guests see it as a mob, its attacks as telegraphs (each one carries its look, so the safe zones and the cut-out yard draw the same), and the raid state through the snapshot.
-- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 16 min on Inferno (~5k DPS). A strong build (~27k DPS) takes about 3 min on Inferno. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
+- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 15 min on Inferno (~11k DPS). A strong build (40–50k DPS) takes 3.5–4 min on Inferno. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
 
 ## The loop
 
@@ -133,7 +146,7 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   hero farms their own gear sets from the start.
 - **Five difficulties:** Normal, Hard, Nightmare, **Vendetta** and **Inferno**. Each one
   multiplies thug HP and damage, numbers, hero XP and the gear drop chance (×1, ×1.5,
-  ×2, ×2.5, ×3). The top three add rules (hover a difficulty button to see them):
+  ×2, ×2.5, ×3). Thug HP: ×1 / 2.35 / 4.6 / 8.5 / 14.5. The top three add rules (hover a difficulty button to see them):
   - Nightmare: thugs 5% faster, 50% more elites.
   - Vendetta: thugs 12% faster, healing −40%, 2.2× elites, bosses 20% sooner, and elites
     drop a live grenade when they die (a telegraphed blast you have to walk out of).
@@ -147,7 +160,8 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   to one you own. Levels past 25 get slower: each one costs 7% more per level over 25
   (level 35 ×1.7, 45 ×2.4; `xpFor` / `XP_LATE` in `src/game/run.js`), so late runs don't
   turn into picking cards back to back. Cards ignore input for 1 s after they pop up, so a stray click or
-  jump mid-fight can't take one.
+  jump mid-fight can't take one. Only the first card of a run of them is locked: a card set that comes up right after you pick
+  (several level-ups at once, or a burst of stashed ones) can be taken straight away.
 - **Rarity:** grey → green → blue → purple → orange (roll sizes ×1, 1.5, 2.2, 3, 4).
   **Luck** pushes rolls up. Every roll of a stat shrinks the more of it you already
   have, so an early purple is worth far more than a fifth grey. Whole-number upgrades

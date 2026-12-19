@@ -425,7 +425,7 @@ export const LAYOUTS = {
           const fx = cx + (rnd() - 0.5) * 3, fz = cz + (rnd() - 0.5) * 3;
           w.bparts.push(paint(new THREE.BoxGeometry(0.55, 0.9, 0.45).translate(fx, h + 0.45, fz), C(crowd[Math.floor(rnd() * crowd.length)])));
         }
-        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, kind: 'building' });
+        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, vh: h, kind: 'building' });
       }
     }
     // gates (the tunnels the thugs come out of) under the four aisles' tops, flagged pillars between them
@@ -461,7 +461,7 @@ export const LAYOUTS = {
         const rim = d < R + 7;
         const h = rim ? 6.5 + ((Math.floor(cx * 7 + cz * 13) & 3) * 0.25) : 9;
         w.bparts.push(paint(new THREE.BoxGeometry(S, h, S).translate(cx, h / 2, cz), (p) => (p.y > h - 0.05 ? (rim ? cap : dark) : stone), 0.05));
-        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, kind: 'building' });
+        w.rects.push({ x0: x, z0: z, x1: x + S, z1: z + S, h: 99, vh: h, kind: 'building' });
       }
     }
     // guard towers on the wall

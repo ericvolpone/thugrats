@@ -1,20 +1,32 @@
 /**
  * Run controls — abilities fire on their own, you move, turn the camera and jump.
  *
- *   Keyboard: WASD / arrows move · Q / E turn camera · Space jump
- *   Mouse:    drag anywhere to turn the camera
- *   Gamepad:  left stick move · right stick turn · A (bottom button) jump
+ *   Keyboard: WASD / arrows move · Q / E turn camera · R / T tilt (Raise / Third-person)
+ *             - / = zoom · C reset camera · Space jump
+ *   Mouse:    drag anywhere to turn (sideways) and tilt (up/down) the camera · wheel zoom
+ *             · middle click resets the camera
+ *   Gamepad:  left stick move · right stick turn + tilt · LT zoom in · RT zoom out
+ *             · R3 reset camera · A (bottom button) jump
  *   Touch:    left part of the screen = floating joystick
- *             right part = drag sideways to turn · JUMP button
+ *             right part = drag sideways to turn · JUMP button (no tilt / zoom on touch)
  *
  * move() is screen-relative ({x: right, y: forward}); the Run rotates it by the
- * camera yaw. turn() returns this frame's yaw change in radians.
+ * camera yaw. turn() returns this frame's yaw change in radians; camLook() the tilt
+ * and zoom (desktop / controller only).
  */
+import { IS_TOUCH } from './device.js';
+
 const STICK_R = 60;
 const MOUSE_TURN = 0.006; // radians per pixel
 const TOUCH_TURN = 0.009;
 const KEY_TURN = 2.4; // radians per second
 const PAD_TURN = 3.0;
+const MOUSE_TILT = 0.004; // radians per pixel
+const KEY_TILT = 1.1; // radians per second
+const PAD_TILT = 1.1;
+const WHEEL_ZOOM = 0.0012; // log-zoom per wheel delta pixel (one notch ≈ 100px ≈ ×1.13)
+const KEY_ZOOM = 1.2; // log-zoom per second
+const PAD_ZOOM = 1.4;
 
 /** Connected gamepads in order (slot 0 = the first one plugged in / pressed). */
 export function connectedPads() {
@@ -28,6 +40,10 @@ export class Input {
     this.stick = null; // {id, ox, oy, x, y}
     this.look = null; // {id, x}
     this.turnAcc = 0;
+    this.tiltAcc = 0;
+    this.zoomAcc = 0;
+    this.camReset = false;
+    this.prevPadR3 = false;
     this.jumpQueued = false;
     this.prevPadJump = false;
     this.padSlot = null; // null: every pad drives this input (solo); co-op: only that slot (seat 0 = slot 0)
@@ -57,9 +73,17 @@ export class Input {
         this.stickEl.classList.add('on');
         this.updateKnob();
       } else if (!this.look) {
-        this.look = { id: e.pointerId, x: e.clientX, k: touch ? TOUCH_TURN : MOUSE_TURN };
+        if (!touch && e.button === 1) { this.camReset = true; e.preventDefault(); return; } // middle click: reset the camera
+        this.look = { id: e.pointerId, x: e.clientX, y: e.clientY, k: touch ? TOUCH_TURN : MOUSE_TURN, tilt: !touch && !IS_TOUCH };
       }
     });
+    // mouse wheel: zoom (desktop only; the zone only takes it while the run is live, menus sit on top)
+    zone.addEventListener('wheel', (e) => {
+      if (IS_TOUCH) return;
+      e.preventDefault();
+      const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      this.zoomAcc += Math.max(-300, Math.min(300, px)) * WHEEL_ZOOM;
+    }, { passive: false });
     zone.addEventListener('pointermove', (e) => {
       if (this.stick?.id === e.pointerId) {
         this.stick.x = e.clientX;
@@ -76,6 +100,8 @@ export class Input {
       } else if (this.look?.id === e.pointerId) {
         this.turnAcc -= (e.clientX - this.look.x) * this.look.k;
         this.look.x = e.clientX;
+        if (this.look.tilt) this.tiltAcc += (e.clientY - this.look.y) * MOUSE_TILT; // drag down: higher, more top-down
+        this.look.y = e.clientY;
       }
     });
     const end = (e) => {
@@ -169,6 +195,36 @@ export class Input {
     return t;
   }
 
+  /**
+   * Camera tilt and zoom this frame (desktop / controller; touch devices keep the fixed angle):
+   * {tilt: radians (+ = higher, more top-down), zoom: log-distance change (+ = further), reset}.
+   */
+  camLook(dt) {
+    let tilt = this.tiltAcc, zoom = this.zoomAcc, reset = this.camReset;
+    this.tiltAcc = 0;
+    this.zoomAcc = 0;
+    this.camReset = false;
+    if (IS_TOUCH) return { tilt: 0, zoom: 0, reset: false };
+    const k = this.down;
+    if (k.has('KeyR')) tilt += KEY_TILT * dt;
+    if (k.has('KeyT')) tilt -= KEY_TILT * dt;
+    if (k.has('Equal') || k.has('NumpadAdd')) zoom -= KEY_ZOOM * dt;
+    if (k.has('Minus') || k.has('NumpadSubtract')) zoom += KEY_ZOOM * dt;
+    if (this.pressed.has('KeyC')) reset = true;
+    let r3 = false;
+    for (const pad of this.pads()) {
+      const ry = pad.axes[3] ?? 0;
+      if (Math.abs(ry) > 0.25) tilt += ry * Math.abs(ry) * PAD_TILT * dt; // stick up: lower, toward third-person
+      const lt = pad.buttons[6]?.value ?? 0, rt = pad.buttons[7]?.value ?? 0;
+      if (lt > 0.1) zoom -= lt * PAD_ZOOM * dt;
+      if (rt > 0.1) zoom += rt * PAD_ZOOM * dt;
+      if (pad.buttons[11]?.pressed) r3 = true;
+    }
+    if (r3 && !this.prevPadR3) reset = true;
+    this.prevPadR3 = r3;
+    return { tilt, zoom, reset };
+  }
+
   /** Ignore the pad's A button until it is released (it was used in a menu). */
   blockPadJump() {
     this.prevPadJump = true;
@@ -196,10 +252,17 @@ export class Input {
     return hit;
   }
 
+  /** True once per Stash Upgrades press (open the stashed level-up cards): G or gamepad Ⓧ. */
+  stash() {
+    const padX = this.pads().some((p) => p.buttons[2]?.pressed);
+    return this.pressed.has('KeyG') || (padX && !this.prevPadX);
+  }
+
   endFrame() {
     this.pressed.clear();
     // track Y every frame (menus included) so a Y used on a card screen can't fire a move
     this.prevPadSig = this.pads().some((p) => p.buttons[3]?.pressed);
+    this.prevPadX = this.pads().some((p) => p.buttons[2]?.pressed);
   }
 }
 
@@ -249,6 +312,8 @@ export class SeatInput {
 
   jump() { return this.edge.has(0) || this.key('a'); }
   signature() { return this.edge.has(3) || this.key('y'); }
+  /** Stash Upgrades: open the stashed cards (Ⓧ, or U on the keyboard). */
+  stash() { return this.edge.has(2) || this.key('x'); }
   /** A menu used the A press: don't let it jump this frame. */
   blockJump() { this.edge.delete(0); this.base.pressed.delete(SEAT_KEYS.a); }
 

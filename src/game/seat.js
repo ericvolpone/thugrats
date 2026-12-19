@@ -43,6 +43,11 @@ export class Seat {
     this.sigUses = undefined;
     this.queue = []; // pending level-up / loot / market choices
     this.choice = null;
+    // Stash Upgrades (pause menu, per player): level-up cards wait in stashQ until the player
+    // opens them (G / Ⓧ, Run.burnStash); then they come up back to back
+    this.stashOn = false;
+    this.stashQ = [];
+    this.lastPick = -1e9; // performance.now() of this hero's last pick: a card set right after skips the pick lock
     this.input = null; // co-op: seat 0 uses run.input; others an Input-like, 'mirror' or null (not a seat key)
     this.gearDrops = []; // gear pieces Crime Titans dropped for this hero
     this.log = null; // RunLog: each hero's own playtest log (the run makes it)

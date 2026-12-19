@@ -65,6 +65,7 @@ export class NetInput {
   }
   jump() { return this.edge.has(BTN.a); }
   signature() { return this.edge.has(BTN.y); }
+  stash() { return this.edge.has(BTN.x); } // Stash Upgrades: open the stashed cards
   blockJump() { this.edge.delete(BTN.a); }
   menu(dt) {
     const d = this.edge.has(BTN.l) ? -1 : this.edge.has(BTN.r) ? 1 : 0;
@@ -140,6 +141,7 @@ export class NetHost {
     }));
     on('reroll', (d, s) => this.act(s, d, () => { this.run.reroll(false, s); this.stats.rerolls++; }));
     on('banish', (d, s) => this.act(s, d, () => { this.run.toggleBanish(s); this.stats.banishes++; }));
+    on('stash', (d, s) => { if (s.stashOn !== !!d.on) this.run.setStash(s, !!d.on); }); // the guest's Stash Upgrades setting
     // one-shot events: toasts and banners through the run's UI, sounds through the sfx tap
     const ui = run.ui, net = this;
     this.ui = ui;
