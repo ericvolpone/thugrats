@@ -179,11 +179,12 @@ export class MobManager {
     return n;
   }
 
+  /** 'strongest' ranks by tier only (boss > elite > regular); closest wins within a tier. */
   static priority(m) {
-    return m.tier * 1e7 + m.maxHp;
+    return m.tier;
   }
 
-  /** Candidates in range sorted: strongest (tier, then max hp, then closest) or nearest. */
+  /** Candidates in range sorted: strongest (tier, then closest) or nearest. */
   candidates(x, z, range, mode) {
     const out = [];
     const p = this.run.player;
@@ -227,7 +228,7 @@ export class MobManager {
   }
 
   /**
-   * Best single target. mode: 'strongest' (elites > regular, then toughest),
+   * Best single target. mode: 'strongest' (bosses > elites > regular, then closest),
    * 'nearest', 'cluster' (the mob with the most others around it; bosses win ties).
    */
   target(x, z, range, mode = 'strongest') {
