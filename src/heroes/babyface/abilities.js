@@ -408,8 +408,9 @@ export const BABYFACE_ABILITIES = [
   },
   {
     id: 'body_double', name: 'Body Double', icon: '🕴️', tags: ['summon', 'gun'], callIn, // for talents/sets: p.def.callIn(run, p, life?)
-    desc: 'Hires a lookalike with a pistol who sticks by you for the whole job and shoots whatever is nearest (up to 3). While one is on the clock, Focus builds 50% faster.',
-    base: { damage: 18, cooldown: 4, count: 1 },
+    desc: 'Hires a lookalike with a pistol who sticks by you for the whole job and shoots thugs for you. While one is on the clock, Focus builds 50% faster.',
+    crew: true,
+    base: { damage: 18, cooldown: 4, count: 1, rate: 1 },
     upgrades: CREW_UPS('Doubles'),
     ready: () => true,
     fire(run, a) {

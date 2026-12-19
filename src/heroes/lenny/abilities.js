@@ -339,8 +339,9 @@ export const LENNY_ABILITIES = [
   },
   {
     id: 'goon', name: 'Hired Goon', icon: '🏏', tags: ['summon'],
-    desc: 'Calls in a favour: a cousin with a baseball bat sticks by you for the whole job (up to 3 cousins).' + FAVOUR,
-    base: { damage: 16, cooldown: 4, count: 1 },
+    desc: 'Calls in a favour: a cousin with a baseball bat sticks by you for the whole job.' + FAVOUR,
+    crew: true,
+    base: { damage: 16, cooldown: 4, count: 1, rate: 1 },
     upgrades: CREW_UPS('Extra Goon'),
     ready: () => true,
     fire(run, a) {
@@ -349,9 +350,10 @@ export const LENNY_ABILITIES = [
   },
   {
     id: 'made_men', name: 'Made Men', icon: '🕴️', tags: ['summon', 'gun'],
-    desc: 'Two made men in sharp suits stick by you for the whole job and work the crowd with their pistols (up to 3).',
-    base: { damage: 12, cooldown: 4, count: 2, range: 7, pierce: 0 },
-    upgrades: CREW_UPS('Extra Made Man', 2),
+    desc: 'A made man in a sharp suit sticks by you for the whole job and works the crowd with his pistol.',
+    crew: true,
+    base: { damage: 20, cooldown: 4, count: 1, range: 7, pierce: 0, rate: 1 },
+    upgrades: CREW_UPS('Extra Made Man'),
     ready: () => true,
     fire(run, a) {
       const rng = a.stat('range');

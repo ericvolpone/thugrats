@@ -20,26 +20,33 @@ export const DUR = pctUp('duration', 'Duration', 18);
 export const AURA_UPS = (label) => [DMG, pctUp('area', 'Radius', 15), addUp('count', label, [1, 1, 1, 2, 2], null, 10)];
 
 /**
- * Crews (Hired Goon, Made Men, Little Brother, Body Double, Robo-Nanny) are permanent
- * helpers: once you own the ability they stay out. Upgrades buff damage and attack speed;
- * one more helper only comes from a Legendary roll. Talents and gear can add helpers too,
- * but a crew never goes past CREW_MAX, and one hero never has more than CREW_TOTAL helpers
- * out at once (lots of helpers slowed the game right down). The ability's cooldown is
- * just how often it checks the crew is complete (and fires its 'fire' event for pairings).
+ * Crews (Hired Goon, Made Men, Little Brother, Body Double, Robo-Nanny) are always on:
+ * once you own the ability its helpers stay out, and a helper you gain (an upgrade, a
+ * talent, an item) pops in right away. Each starts with 1 helper; upgrades can add up
+ * to CREW_UPGRADES more (Epic and Legendary rolls only), talents and items can add more
+ * on top, and CREW_SAFETY only stops a runaway build (well above any real one).
+ * Upgrades: Damage, Attack Speed, +1 helper. Recharge Rate (talents, items, haste) also
+ * makes helpers attack faster; damage, crit and the rest apply as they do to any hit.
+ * Helpers take turns at three target priorities (see combat.updateGoons).
  */
-export const CREW_MAX = 3;
-export const CREW_TOTAL = 6;
+export const CREW_UPGRADES = 3;
+export const CREW_SAFETY = 12;
 export const RATE = pctUp('rate', 'Attack Speed', 15);
-export const CREW_UPS = (label, base = 1) => [DMG, RATE, addUp('count', label, [0, 0, 0, 0, 1], null, CREW_MAX - base)];
+export const CREW_UPS = (label) => [DMG, RATE, { ...addUp('count', label, [0, 0, 0, 1, 1]), maxTaken: CREW_UPGRADES }];
 
-/** Top the crew of ability `a` up to its size; spawn(i) makes one helper (pass life: Infinity, crew: true). */
+/** How many times faster than its base rate a crew helper of ability `a` attacks. */
+export function crewSpeed(a) {
+  const rate = a.stat('rate'); // base 1 + Attack Speed upgrades, talents, items
+  const recharge = (a.def.base.cooldown ?? 1) / a.stat('cooldown'); // Recharge Rate, haste
+  return Math.max(0.2, rate + recharge - 1);
+}
+
+/** Bring the crew of ability `a` up to its size (call every frame); spawn(i) makes helper number i. */
 export function crew(run, a, spawn) {
-  const mine = (g) => g.seat === run.seat && g.crew;
-  const goons = run.combat.goons;
-  const have = goons.filter((g) => g.ability === a && g.crew).length;
-  const room = CREW_TOTAL - goons.filter(mine).length;
-  const want = Math.min(CREW_MAX, a.stat('count')) - have;
-  for (let i = 0; i < Math.min(want, room); i++) spawn(have + i);
+  let have = 0;
+  for (const g of run.combat.goons) if (g.ability === a && g.crew) have++;
+  const want = Math.min(CREW_SAFETY, a.stat('count'));
+  for (let i = have; i < want; i++) spawn(i);
 }
 
 /** For buffs/orbits that can't overlap: once duration covers the cooldown, more of either is wasted. */

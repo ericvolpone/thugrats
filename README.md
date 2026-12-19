@@ -128,6 +128,16 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
 - **Online:** the host runs the boss. Guests see it as a mob, its attacks as telegraphs (each one carries its look, so the safe zones and the cut-out yard draw the same), and the raid state through the snapshot.
 - Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 15 min on Inferno (~11k DPS). A strong build (40–50k DPS) takes 3.5–4 min on Inferno. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
 
+### Crews (summons)
+Hired Goon, Made Men, Little Brother, Body Double and Robo-Nanny are **always on**: once
+you own the ability its helpers stay out all run, and any helper you gain pops in right
+away. Each starts with 1; Epic and Legendary rolls can add up to 3 more, and talents,
+set bonuses and items can add more on top (a safety limit of 12 per ability only stops
+runaway builds). Upgrades are Damage, Attack Speed and +1 helper. Recharge Rate from
+anywhere makes helpers attack faster, and damage and crit apply as usual. Helpers take
+turns at three target priorities (the thug nearest you, the strongest, the biggest pack)
+and pick targets around you, so they stay close.
+
 ## The loop
 
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**
@@ -290,7 +300,7 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   one 5-piece **set per map**, each built around ONE of their abilities (no two sets
   share one; about four abilities per hero have no set yet, so new maps bring new sets).
   The 2-piece boosts the ability, the 3-piece changes how it works, the 5-piece is a
-  build-defining twist. Set bonuses never add crew helpers past the cap. A map's Crime
+  build-defining twist. A map's Crime
   Titans drop that map's pieces for the hero you're playing: on Normal titan 1 has a 25%
   chance at pieces 1–2, titan 2 25% at pieces 3–4, the final titan 35% at piece 5
   (always a piece you're missing). Harder difficulties multiply the chance: ×1.5 Hard,

@@ -1224,6 +1224,14 @@ export class Run {
         let rate = a.def.id === 'frenzy' ? 1 : a.def.id === 'pistol' ? 1 + power * 1.6 : 1 + power;
         for (const id in this.buffs) { const b = this.buffs[id]; if (b.rate && b.src !== a.def.id) rate += b.rate; }
         if (a.def.aura) { a.cd = 0; this.combat.aura(a); continue; }
+        if (a.def.crew) {
+          // always on: keep the crew at full size, and pulse 'fire' (pairings, set bonuses) every 4s
+          a.cd = 0;
+          a.def.fire(this, a, true);
+          a.pulse = (a.pulse ?? 0.5) - dt;
+          if (a.pulse <= 0) { a.pulse = 4; this.emit('fire', a, { tgt: true, x: p.x, z: p.z }); }
+          continue;
+        }
         if (a.cd > 0) {
           a.cd -= dt * rate;
           if (a.cd > 0) continue;

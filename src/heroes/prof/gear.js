@@ -68,11 +68,11 @@ export const PROF_GEAR = [
     pieces: ['Propeller Beanie', 'Claw-Machine Mittens', 'Prize-Ribbon Bib', 'Bumper-Car Diaper', 'Roller-Coaster Booties'],
     bonus: {
       2: { desc: (k) => `Robo-Nanny robots zap ${r(25 * k)}% faster.`, apply: (c, k) => c.abil('robo', 'rate', 'pct', 25 * k) },
-      3: { desc: () => 'Robo-Nanny builds 1 more robot (still at most 3) and its robots deal +20% damage.', apply: (c) => { c.abil('robo', 'count', 'add', 1); c.abil('robo', 'damage', 'pct', 20); } },
+      3: { desc: () => 'Robo-Nanny builds 1 more robot and its robots deal +20% damage.', apply: (c) => { c.abil('robo', 'count', 'add', 1); c.abil('robo', 'damage', 'pct', 20); } },
       5: { desc: (k) => `Assembly Line: each Robo-Nanny robot keeps ${r(2 * k)} drone${r(2 * k) > 1 ? 's' : ''} orbiting you (Robo-Nanny's damage), SHOCKING what they ram.`,
         apply: (c, k) => c.link('robo', null, 'fire', 1, (run, p, ev) => {
           const a = ev.src;
-          run.orbit({ model: 'drone', color: '#9aa4b4', spark: '#9ad8ff', knock: 1, spin: -5, ability: a, life: a.stat('cooldown') + 0.2, count: r(2 * k) * Math.min(3, a.stat('count')), r: 2.4,
+          run.orbit({ model: 'drone', color: '#9aa4b4', spark: '#9ad8ff', knock: 1, spin: -5, ability: a, life: 4.2, count: r(2 * k) * a.stat('count'), r: 2.4,
             onHit: (m) => a.def.lab?.dose(run, m, 'shock', a) });
         }, { icd: 0 }) },
     },

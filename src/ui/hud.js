@@ -177,7 +177,7 @@ export class Hud {
         const cap = max != null ? ` <i>(max +${max})</i>` : '';
         return `<div class="up ${maxed ? 'mx' : ''}"><span>${up.label}</span><b>${have ? tot : '—'}${cap}</b>${maxed ? '<em>MAXED</em>' : ''}</div>`;
       }).join('');
-      return `<div class="th">${d.icon} ${d.name} <small>Lv ${a.level}</small></div><div class="tk">${kindText(d)}${d.aura ? ' · ALWAYS ON' : ''}</div>
+      return `<div class="th">${d.icon} ${d.name} <small>Lv ${a.level}</small></div><div class="tk">${kindText(d)}${d.aura || d.crew ? ' · ALWAYS ON' : ''}</div>
         <div class="td">${d.desc}</div><div class="ts">${stats}</div><div class="tu"><div class="tl">Upgrades</div>${ups}</div>
         ${r.banished.has(d.id) ? '<div class="tn">Banished: no more upgrades will be offered.</div>' : ''}`;
     }

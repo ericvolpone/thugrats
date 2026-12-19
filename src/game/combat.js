@@ -6,6 +6,9 @@ import { rand, TAU, paint, C } from '../util.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sfx } from '../audio.js';
 import { Save } from '../save.js';
+import { crewSpeed } from '../heroes/common.js';
+
+const GOON_MODES = ['nearest', 'strongest', 'cluster'];
 
 /**
  * Everything the hero's abilities put into the world: bullets, enemy shots,
@@ -348,16 +351,21 @@ export class Combat {
   }
 
   spawnGoon(o) {
-    if (this.goons.filter((g) => g.seat === this.run.seat).length >= 10) return null; // keeps big crews from lagging the game
+    if (this.goons.filter((g) => g.seat === this.run.seat).length >= 30) return null; // safety net against runaway builds
     const model = createHeroModel(o.model ?? 'goon');
     const p = this.run.player;
     const a = rand(0, TAU);
-    const g = { ...o, model, x: p.x + Math.sin(a) * 2, z: p.z + Math.cos(a) * 2, facing: 0, atkT: 0, swing: 0, target: null, seat: this.run.seat };
-    model.root.scale.setScalar(o.permanent ? 1.3 : 0.95); // the Godfather is the big one
+    // helpers take turns at three target priorities: near the hero, the strongest, the biggest pack
+    const mine = this.goons.filter((q) => q.seat === this.run.seat && (q.crew || q.permanent)).length;
+    const mode = o.mode ?? (o.permanent ? 'strongest' : GOON_MODES[mine % GOON_MODES.length]);
+    const g = { ...o, model, mode, x: p.x + Math.sin(a) * 1.4, z: p.z + Math.cos(a) * 1.4, facing: 0, atkT: 0.3, swing: 0, target: null, retarget: 0, popT: 0, seat: this.run.seat };
+    g.size = o.permanent ? 1.3 : 0.95; // the Godfather is the big one
+    model.root.scale.setScalar(0.01); // pops in (see updateGoons)
     model.root.position.set(g.x, 0, g.z);
     this.scene.add(model.root);
     this.goons.push(g);
-    this.run.fx.burst(g.x, 0.6, g.z, '#ffffff', 10, 3);
+    this.run.fx.burst(g.x, 0.6, g.z, '#ffffff', 14, 3);
+    this.run.fx.ring?.(g.x, g.z, 1.2, '#ffffff', 0.35);
     return g;
   }
 
@@ -694,8 +702,18 @@ export class Combat {
           continue;
         }
       }
-      if (!g.target || g.target.dead || Math.hypot(g.target.x - p.x, g.target.z - p.z) > 14) {
-        g.target = run.mobs.target(g.x, g.z, g.seek ?? 10, 'nearest');
+      // pop-in: grow from nothing with a little overshoot
+      if (g.popT < 1) {
+        g.popT = Math.min(1, g.popT + dt * 3.5);
+        const k = g.popT, s = k < 0.7 ? k / 0.7 * 1.15 : 1.15 - (k - 0.7) / 0.3 * 0.15;
+        g.model.root.scale.setScalar(g.size * Math.max(0.01, s));
+      }
+      // pick targets around the hero (not around themselves) so they don't wander off; re-pick twice a second
+      g.retarget -= dt;
+      const leash = (g.seek ?? 10) + 2;
+      if (!g.target || g.target.dead || g.retarget <= 0 || Math.hypot(g.target.x - p.x, g.target.z - p.z) > leash + 2) {
+        g.retarget = 0.5;
+        g.target = run.mobs.target(p.x, p.z, leash, g.mode ?? 'nearest');
       }
       let tx, tz, moving = false;
       if (g.target) { tx = g.target.x; tz = g.target.z; } else {
@@ -717,7 +735,9 @@ export class Combat {
       if (g.target && d <= reach + 0.2 && g.atkT <= 0) {
         // The Godfather (Lenny capstone) leads the crew: +25% attack speed, +20% damage while he's out
         const don = g.crew && run.flags.godfather && this.goons.some((o) => o.permanent && o.seat === g.seat);
-        g.atkT = (g.rate ?? 0.65) / (1 + (g.ability?.inc?.rate ?? 0) + (don ? 0.25 : 0));
+        const src = g.ability ?? (g.permanent ? run.abilityById('goon') : null); // the Don rides Hired Goon's upgrades
+        const speed = (src?.def.crew ? crewSpeed(src) : 1 + (src?.inc?.rate ?? 0)) + (don ? 0.25 : 0);
+        g.atkT = (g.rate ?? 0.65) / speed;
         g.swing = 1;
         const dmg = g.permanent ? 24 * run.stats.dmg * (1 + (run.abilityById('goon')?.inc.damage ?? 0)) : g.ability.stat('damage') * (don ? 1.2 : 1);
         if (g.onAttack) g.onAttack(g, g.target, dmg);

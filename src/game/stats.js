@@ -130,6 +130,7 @@ export class AbilityInst {
   canOffer(up, tier) {
     if (up.values && !(up.values[tier] > 0)) return false;
     if (up.max != null && (this.add[up.stat] ?? 0) >= up.max) return false;
+    if (up.maxTaken != null && this.history.filter((h) => h.label === up.label).length >= up.maxTaken) return false;
     if (this.def.useless?.(this, up.stat)) return false;
     return true;
   }

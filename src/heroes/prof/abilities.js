@@ -505,8 +505,9 @@ export const PROF_ABILITIES = [
   },
   {
     id: 'robo', name: 'Robo-Nanny', icon: '🤖', tags: ['summon', 'science'], pot: 1.8,
-    desc: 'Builds a little lab robot that follows you for the whole job and zaps nearby thugs (up to 3). Its zaps finish experiments: ⚡ SHOCK, or ❄️ FROZEN if the thug is already shocked.',
-    base: { damage: 6, cooldown: 4, count: 1 },
+    desc: 'Builds a little lab robot that follows you for the whole job and zaps nearby thugs. Its zaps finish experiments: ⚡ SHOCK, or ❄️ FROZEN if the thug is already shocked.',
+    crew: true,
+    base: { damage: 6, cooldown: 4, count: 1, rate: 1 },
     upgrades: CREW_UPS('Robots'),
     ready: () => true,
     fire(run, a) {

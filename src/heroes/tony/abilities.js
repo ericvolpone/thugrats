@@ -499,8 +499,9 @@ export const TONY_ABILITIES = [
   },
   {
     id: 'little_bro', name: 'Little Brother', icon: '👶', tags: ['summon'],
-    desc: 'Little Sal tags along for the whole job and punches whatever Tony is punching (up to 3 brothers).',
-    base: { damage: 18, cooldown: 4, count: 1 },
+    desc: 'Little Sal tags along for the whole job and punches thugs for Tony.',
+    crew: true,
+    base: { damage: 18, cooldown: 4, count: 1, rate: 1 },
     upgrades: CREW_UPS('Extra Bro'),
     ready: () => true,
     fire(run, a) {
