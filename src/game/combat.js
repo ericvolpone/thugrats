@@ -731,7 +731,7 @@ export class Combat {
       const dx = tx - g.x, dz = tz - g.z, d = Math.hypot(dx, dz);
       const reach = g.target ? g.target.radius + (g.reach ?? 0.9) : 0.6;
       if (d > reach) {
-        const sp = 7.5 * Math.min(1, d / 2);
+        const sp = (g.speed ?? 7.5) * Math.min(1, d / 2); // Pit Crew keeps up with Wheels
         let nx = dx / d, nz = dz / d, flowHop = false;
         const flow = run.mobs.flow, hd = Math.hypot(p.x - g.x, p.z - g.z);
         // a wall in the way, or a different level: follow the mobs' flow field (it leads to the hero,
@@ -742,14 +742,20 @@ export class Combat {
           const ty = g.target ? (g.target.y ?? 0) : (p.y ?? 0);
           if (Math.abs(ty - g.y) > 1.2 || flow.blockedLine(g.x, g.z, tx, tz, g.y)) g.flowT = Math.max(g.flowT, 0.6);
         }
-        // not getting any closer: walk the field for a while; still stuck after that: blink back.
-        // While walking the field, progress is measured along it (going round a building first gets further away)
+        // pinned (barely moving and not getting closer): walk the field for a while; still stuck
+        // after that: blink back. While walking the field, progress is measured along it (going
+        // round a building first gets further away). A target that runs off isn't "stuck": the
+        // helper is moving, so it keeps chasing straight at it.
         g.progT -= dt;
         if (g.progT <= 0) {
           g.progT = 0.5;
+          const moved = Math.hypot(g.x - (g.px ?? g.x), g.z - (g.pz ?? g.z));
+          g.px = g.x; g.pz = g.z;
           const along = g.flowT > 0 && g.seat === run.seats[0] ? flow.stepsFrom(g.x, g.z, g.y) : -1;
-          const prog = along >= 0 && along < 0xffff ? along * 2 + 1000 : d; // two metres a step; offset keeps the two scales apart
-          if (prog > g.lastD - 0.3 && Math.abs(prog - g.lastD) < 500) { g.flowT = Math.max(g.flowT, 2); g.stuckT += 0.5; } else g.stuckT = 0;
+          const onField = along >= 0 && along < 0xffff;
+          const prog = onField ? along * 2 + 1000 : d; // two metres a step; offset keeps the two scales apart
+          const pinned = onField ? prog > g.lastD - 0.3 : moved < 0.25 * sp * 0.5 && d > g.lastD - 0.3;
+          if (pinned && Math.abs(prog - g.lastD) < 500) { g.flowT = Math.max(g.flowT, 2); g.stuckT += 0.5; } else g.stuckT = 0;
           g.lastD = prog;
         }
         if (g.flowT > 0) {

@@ -272,6 +272,9 @@ export class Puppet {
         p.facing = ang(a.dy[3], d[3], k);
         p.moveFacing = ang(d[10], d[10], 1);
       }
+      // move speed (the fast row: it changes with Wheels' Momentum, Nitro, buffs): the newest one, for prediction
+      const spd = this.guest.dec.state.seats.get(s.index)?.dy[11] ?? d[11];
+      if (spd) { s.stats.speed = spd / 100; if (s === this.local) this.speed = s.stats.speed; }
       if (s === this.local && d[4] < p.hp - 0.5 && !p.dead && this.frames.length) { r.ui.hurtFlash?.(); p.hurtT = 1; }
       p.hp = d[4];
       s.stats.maxHp = d[5] || s.stats.maxHp;
@@ -327,7 +330,6 @@ export class Puppet {
       s.rerolls = S.rr ?? s.rerolls;
       s.banishes = S.bn ?? s.banishes;
       s.downs = S.dn ?? s.downs;
-      if (S.sp) { s.stats.speed = S.sp / 100; if (s === this.local) this.speed = s.stats.speed; }
     });
   }
 

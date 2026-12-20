@@ -93,7 +93,14 @@ export class Player {
     if (jump && this.grounded && !this.dead) {
       this.vy = JUMP_V;
       this.grounded = false;
+      this.airJumps = 0;
       if (fx) run.fx.burst(this.x, this.y + 0.1, this.z, '#d8d2c8', 5, 2, 0.3, 0.7);
+    } else if (jump && !this.grounded && !this.dead && (this.airJumps ?? 0) < (run.stats.airJumps ?? 0)) {
+      // air jumps (Wheels' double jump, Stunt Jump talents): a fresh kick off nothing
+      this.airJumps = (this.airJumps ?? 0) + 1;
+      this.vy = Math.max(this.vy, JUMP_V * 0.92);
+      this.lastAirJump = run.time;
+      if (fx) { run.fx.burst(this.x, this.y + 0.2, this.z, '#9ae8ff', 8, 3, 0.3, 0.7); run.fx.ring(this.x, this.z, 0.9, '#9ae8ff', 0.2); }
     }
     const wasGrounded = this.grounded;
     this.vy -= GRAVITY * dt;
@@ -108,6 +115,7 @@ export class Player {
       this.y = this.ground;
       this.vy = 0;
       this.grounded = true;
+      this.airJumps = 0;
     } else if (this.y > this.ground + 0.05) {
       this.grounded = false;
     }

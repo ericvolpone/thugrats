@@ -11,6 +11,7 @@ hero is a baby with a criminal trope and one signature mechanic:
 | **Lucy "The Ghost"** | The Assassin | **Shadow** (cashed Marks, +crit dmg) → **Vanish**: Cloak + strike every Marked thug |
 | **Babyface Moretti** | The Professional | **Focus** (not getting hit, +crit) → **Deadeye**: 4 s of rapid guaranteed crits |
 | **Professor Pudding** | The Mad Scientist | **Eureka** (status reactions) → **EUREKA!**: +50% Recharge, every reaction MEGA |
+| **Vinnie "Wheels" Russo** | The Getaway Driver: speed is damage | **Momentum** (fills while moving, drains when you stop or get hit; +speed, +dodge at full) → **Sonic Boom**: a nova, then 5 s of Overdrive (full speed, contact damage) |
 
 Each has 11–13 abilities, three 8-row talent trees and eight 5-piece gear sets (one per
 map, each built around one of their abilities). The meter shows under your HP with what it's giving you right now; when it's full
@@ -18,6 +19,17 @@ it pulses **READY** and the signature move fires on its own (**Auto**, default) 
 you press **Ⓨ / F / ★** (**Manual**, set in the pause menu). The hideout's **Kit** tab
 explains each hero: playstyle, meter, signature move, tips and good ability pairs.
 Design notes: [docs/hero-identity.md](docs/hero-identity.md).
+
+**Wheels** is built around moving. His level stat is +0.5% move speed, he has a **double
+jump** (`airJumps` stat; Stunt Jump adds a third), and most of his damage scales with how
+fast he's going (`pace`: (speed / 7)^0.8, ×0.6 standing still). His kit: Hubcap Toss
+(boomerang), Shoulder Check (running into thugs), Stunt Jump (landing slams), Nitro,
+Slipstream (fire trail), Oil Slick, Drift (sharp turns spray gravel), Afterimage, Tailwind,
+Sideswipe, Tire Iron, Pit Crew (a mechanic that works faster with Momentum), Getaway Car
+and Victory Lap (every full loop you run detonates). Talent trees: Momentum, Stunt,
+Getaway. His sets live in `src/heroes/wheels/`. Move speed bonuses past +60% count half
+(a soft cap in `src/game/stats.js`), so stacking speed can't run away. Online, the guest
+gets its move speed in every snapshot (not just on change) so its prediction keeps up.
 
 **Options (pause menu, saved with your settings):**
 - **Ground effects: Show / Hide.** Hide stops the patches abilities leave on the ground (fire, gas, cement, slime, void...) from being drawn. They still slow, pull and burn exactly the same. It applies to patches cast from then on, so the ones already down fade out normally. Use it when a big area build (Det Cord's burning ground on every blast, say) drops the frame rate: stacked see-through patches are what cost frames on the GPU (at 2880×1800, ~200 overlapping fire patches took a frame from 6.5 ms to 80 ms), not their damage logic (about 1 ms a frame even at 5,000 zone hits a second).
@@ -462,7 +474,9 @@ Drive-By: +1 car and a Victory Lap). Other heroes' Quarry / Colosseum sets: Rubb
 Rouser (Bottle Smash) / Crowd Pleaser (Clap Back) for Tony; Blasting Crew (C4) / Grand
 Finale (The Big One) for Boom-Boom; Gravel Pit (Caltrops) / Arena Duelist (Shadow Step)
 for Lucy; Rock Salt (Sawed-Off) / Spotlight (Flashbang) for Babyface; Sinkhole (Pocket
-Black Hole) / Bubble Dome (Cryo Field) for Professor Pudding.
+Black Hole) / Bubble Dome (Cryo Field) for Professor Pudding. Wheels: Vespa Club (Hubcap Toss), Forklift
+(Shoulder Check), Valet (Getaway Car), Dragon Boat (Drift), Bumper Car (Sideswipe),
+Parkour (Stunt Jump), Dirt Track (Slipstream), Chariot (Victory Lap).
 
 ## Code map
 

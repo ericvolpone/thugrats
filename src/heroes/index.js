@@ -16,6 +16,9 @@ import { BABYFACE_GEAR } from './babyface/gear.js';
 import { PROF_ABILITIES, PROF_START, PROF_RESOURCE, PROF_SIGNATURE, PROF_OVERVIEW } from './prof/abilities.js';
 import { PROF_TALENTS, PROF_TREES } from './prof/talents.js';
 import { PROF_GEAR } from './prof/gear.js';
+import { WHEELS_ABILITIES, WHEELS_START, WHEELS_RESOURCE, WHEELS_SIGNATURE, WHEELS_OVERVIEW, BASE_SPEED as WHEELS_SPEED } from './wheels/abilities.js';
+import { WHEELS_TALENTS, WHEELS_TREES } from './wheels/talents.js';
+import { WHEELS_GEAR } from './wheels/gear.js';
 import { expandSets } from '../data/gear.js';
 import { buildContraband } from '../data/contraband.js';
 import { registerHero } from '../assets/models.js';
@@ -38,6 +41,7 @@ export const BASE_STATS = {
   // item quirks: fear damage / slow, damage per 100 max HP, overflow healing → shield
   fearDmg: 0, fearSlow: 0, hpDmg: 0, overshield: 0,
   projBurst: 0, blastArea: 0, blastBurn: 0, burnVuln: 0, ctrlDmg: 0, nitro: 0, trapRoot: 0, extraJumps: 0, execHeal: 0,
+  airJumps: 0, // extra jumps in mid-air (Wheels has one; Stunt talents add more)
 };
 
 export const HEROES = [
@@ -89,6 +93,14 @@ export const HEROES = [
     levelStat: { stat: 'haste', per: 0.004, text: '+0.4% Recharge Rate' },
     abilities: PROF_ABILITIES, talents: PROF_TALENTS, trees: PROF_TREES, gear: PROF_GEAR,
   },
+  {
+    id: 'wheels', icon: '🏎️', name: 'Vinnie "Wheels" Russo', title: 'The Getaway Driver',
+    blurb: 'Learned to run before he could crawl and never stopped. The faster he goes, the harder everything he throws hits, and anything in his way gets bounced.',
+    look: { hat: 'helmet', hatColor: '#d8302a', band: '#f4f1ea', mouth: 'pacifier', pacifier: '#f2c037', prop: 'tire_iron', shirt: '#1d2a44', gloves: '#2a2a2e', skin: '#f0c09a', shoes: '#f4f1ea', soles: '#d8302a', belt: '#f2c037', tabs: '#d8302a', hair: '#5a3a22' },
+    stats: { maxHp: 100, speed: WHEELS_SPEED, airJumps: 1, dodge: 0.03 }, start: WHEELS_START, resource: WHEELS_RESOURCE, signature: WHEELS_SIGNATURE, overview: WHEELS_OVERVIEW,
+    levelStat: { stat: 'speedPct', per: 0.005, text: '+0.5% move speed' },
+    abilities: WHEELS_ABILITIES, talents: WHEELS_TALENTS, trees: WHEELS_TREES, gear: WHEELS_GEAR,
+  },
 ];
 
 for (const h of HEROES) {
@@ -103,6 +115,7 @@ for (const h of HEROES) {
 registerHero('goon', (o) => buildBaby({ hat: 'beanie', hatColor: '#3a3a3a', band: '#222', prop: 'bat', mouth: 'pacifier', pacifier: '#333', shirt: '#e8e8e8', skin: '#e8b48f', ...o }));
 registerHero('tony_bro', (o) => buildBaby({ hat: 'beanie', hatColor: '#1f3f6b', band: '#0f1f3a', mouth: 'pacifier', pacifier: '#58c4ff', prop: 'none', gloves: '#2f6fd8', skin: '#e8b48f', scale: 0.85, ...o }));
 registerHero('babyface_double', (o) => buildBaby({ hat: 'fedora', hatColor: '#3a3a40', band: '#901818', mouth: 'none', prop: 'pistol', shirt: '#2a2a32', shades: '#111', ...o }));
+registerHero('wheels_crew', (o) => buildBaby({ hat: 'cap', hatColor: '#d8302a', band: '#f4f1ea', prop: 'tire_iron', mouth: 'pacifier', pacifier: '#f2c037', shirt: '#1d2a44', skin: '#e8b48f', scale: 0.85, ...o }));
 registerHero('robot', (o) => buildBaby({ hat: 'cap', hatColor: '#9aa4b4', band: '#5a6474', mouth: 'none', prop: 'raygun', skin: '#b8c0cc', cheek: '#9ad8ff', diaper: '#7a8494', glasses: '#58c4ff', scale: 0.9, ...o }));
 
 export const heroById = (id) => HEROES.find((h) => h.id === id);

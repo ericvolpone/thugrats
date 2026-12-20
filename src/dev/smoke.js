@@ -44,6 +44,7 @@ export const BUILDS = {
   ghost: ['shadow_step', 'knives', 'poison_dart', 'caltrops', 'shuriken'],
   babyface: ['rifle', 'double_tap', 'ricochet', 'uzi', 'sawed_off'],
   prof: ['pudding_blaster', 'tesla', 'freeze_ray', 'acid_rain', 'drones'],
+  wheels: ['hubcap', 'shoulder_check', 'slipstream', 'tire_iron', 'drift'],
 };
 
 const D = Object.fromEntries(DIFFICULTIES.map((d, i) => [d.id, i]));
@@ -472,6 +473,7 @@ async function netSmokeRun(spec, lag = null) {
         const hp = r.seats[i].player, d = Math.hypot(P.pred.x - hp.x, P.pred.z - hp.z);
         pvOut.pred = pvOut.pred ?? { n: 0, sum: 0, max: 0 };
         pvOut.pred.n++; pvOut.pred.sum += d; pvOut.pred.max = Math.max(pvOut.pred.max, d);
+        pvOut.pred.sp = (pvOut.pred.sp ?? 0) + P.speed; // the guest's move speed (errors grow with it)
         if (p.hp !== bhp && pvOut.seatOff++ < 3) pvOut.errors.push(`q${sh.b}: my hero hp ${p.hp}, host sent ${bhp}`);
         return;
       }
@@ -599,7 +601,7 @@ async function netSmokeRun(spec, lag = null) {
         predict: (() => {
           const ps = P.pstats, lv = pvOut.pred;
           return { corrections: ps.corr, meanErr: +(ps.sum / Math.max(1, ps.corr)).toFixed(3), maxErr: +ps.max.toFixed(2), over50cm: ps.over, snaps: ps.snaps,
-            liveMean: lv ? +(lv.sum / lv.n).toFixed(2) : null, liveMax: lv ? +lv.max.toFixed(2) : null };
+            liveMean: lv ? +(lv.sum / lv.n).toFixed(2) : null, liveMax: lv ? +lv.max.toFixed(2) : null, speed: lv ? +(lv.sp / lv.n).toFixed(2) : null };
         })(),
         lost: hub.stats.lost, resends: net.stats.resends ?? 0,
       };
@@ -647,8 +649,10 @@ function netChecks(spec, o) {
   const pr = P?.predict;
   if (P && !(pr?.corrections > o.secs * 10)) f.push(`prediction: only ${pr?.corrections} reconciles`);
   // the replayed host position vs what I was drawing: small on average, rarely over half a metre, jumps rare
-  // with loss and jitter the host applies some inputs longer or shorter than I did: looser
-  if (pr && (pr.meanErr > (o.lag ? 0.25 : 0.15) || pr.over50cm > pr.corrections * (o.lag ? 0.05 : 0.02) || pr.snaps > 3)) f.push(`prediction off: ${JSON.stringify(pr)}`);
+  // with loss and jitter the host applies some inputs longer or shorter than I did: looser.
+  // A few ms of timing off moves a fast hero further: limits scale with the guest's speed past 7 m/s (Wheels)
+  const fast = Math.max(1, (pr?.speed ?? 7) / 7);
+  if (pr && (pr.meanErr > (o.lag ? 0.25 : 0.15) * fast || pr.over50cm > pr.corrections * (o.lag ? 0.05 : 0.02) * fast || pr.snaps > 3)) f.push(`prediction off: ${JSON.stringify(pr)}`);
   if (o.mismatch.length) f.push(`decoded state differs: ${o.mismatch.slice(0, 3).join('; ')}`);
   // (with loss every lost snapshot costs a key frame: WebRTC data channels are reliable, so that's a stress test, not the budget)
   if (!(o.bw?.kbs < NET_BUDGET) || (!o.lag && !(o.bw?.peakKbs < NET_BUDGET))) f.push(`bandwidth ${o.bw?.kbs} KB/s (peak ${o.bw?.peakKbs})`);

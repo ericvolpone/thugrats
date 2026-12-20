@@ -170,6 +170,11 @@ export function buildBaby(o = {}) {
   } else if (o.hat === 'bandana') {
     mesh(hat, new THREE.IcosahedronGeometry(0.33, 1).scale(1.03, 0.5, 1.03).translate(0, -0.02, 0), P.hat);
     mesh(hat, new THREE.BoxGeometry(0.06, 0.14, 0.18).translate(0, -0.05, -0.36).rotateX(0.4), P.hat);
+  } else if (o.hat === 'helmet') {
+    // racing helmet: a big shell, a stripe over the top and a dark visor
+    mesh(hat, new THREE.IcosahedronGeometry(0.37, 1).scale(1.04, 0.82, 1.06).translate(0, 0.0, -0.01), P.hat);
+    mesh(hat, new THREE.BoxGeometry(0.1, 0.05, 0.7).translate(0, 0.29, -0.02), P.band);
+    mesh(hat, new THREE.BoxGeometry(0.4, 0.13, 0.08).translate(0, -0.15, 0.33), C('#1a2030'));
   } else if (o.hat === 'cap') {
     mesh(hat, new THREE.IcosahedronGeometry(0.33, 1).scale(1.03, 0.55, 1.03), P.hat);
     mesh(hat, new THREE.CylinderGeometry(0.24, 0.24, 0.03, 10).scale(1, 1, 0.7).translate(0, -0.08, 0.3), P.band);
@@ -214,6 +219,10 @@ export function buildBaby(o = {}) {
     for (let i = 0; i < 3; i++) mesh(prop, new THREE.CylinderGeometry(0.075, 0.075, 0.02, 8).translate(0, -0.04 - i * 0.05, 0.02), C('#ff4fa3'));
     mesh(prop, new THREE.IcosahedronGeometry(0.04, 0).translate(0, -0.25, 0.02), C('#7dff7a'));
     group(prop, 'muzzle', 0, -0.28, 0.02);
+  } else if (o.prop === 'tire_iron') {
+    mesh(prop, new THREE.CylinderGeometry(0.022, 0.022, 0.46, 6).translate(0, -0.16, 0.02), C('#8a9098'));
+    mesh(prop, new THREE.BoxGeometry(0.2, 0.03, 0.03).translate(0, -0.38, 0.02), C('#8a9098')); // the cross bar
+    group(prop, 'muzzle', 0, -0.4, 0.02);
   } else {
     group(prop, 'muzzle', 0, -0.05, 0);
   }

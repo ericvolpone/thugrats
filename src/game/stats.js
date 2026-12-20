@@ -63,7 +63,8 @@ export function computeStats(run) {
   for (const it of run.allItems()) it.def.stats?.(it.power, s, run, it);
   for (const id in run.buffs) run.buffs[id].stats?.(s, run.buffs[id], run);
   s.pickup *= 1 + s.pickupPct;
-  s.speed *= 1 + s.speedPct;
+  // speed soft cap: past +60%, each extra % counts half (keeps the camera and the thugs in the game)
+  s.speed *= 1 + (s.speedPct > 0.6 ? 0.6 + (s.speedPct - 0.6) * 0.5 : s.speedPct);
   if (run.buffs.frenzy) { s.armor += s.frenzyArmor; s.lifesteal += s.frenzyLeech; }
   s.armor = Math.min(0.75, s.armor);
   s.dodge = Math.min(0.6, s.dodge);

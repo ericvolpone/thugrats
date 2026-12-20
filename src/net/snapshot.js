@@ -28,7 +28,7 @@ const ang8 = (a) => ((Math.round(((a ?? 0) / TAU) * 256) % 256) + 256) % 256;
 /** Table field names (static first, then dynamic). Units: cm, angle /256 of a turn, hp /255, time ×100 / ×10. */
 export const TABLES = {
   run: { st: [], dy: ['time10', 'level', 'xp', 'xpNext', 'gold', 'kills', 'contracts'] },
-  seats: { st: ['hero'], dy: ['x', 'z', 'y', 'facing', 'hp', 'maxHp', 'shield', 'flags', 'revive100', 'res', 'moveFacing'] },
+  seats: { st: ['hero'], dy: ['x', 'z', 'y', 'facing', 'hp', 'maxHp', 'shield', 'flags', 'revive100', 'res', 'moveFacing', 'speed100'] }, // speed: every frame (Wheels' Momentum changes it all the time; the guest predicts with it)
   // band: a deadband per dynamic field (crowded thugs jiggle a few cm and turn a few degrees every frame)
   mobs: { st: ['type', 'tier', 'scale100'], dy: ['x', 'z', 'y', 'facing', 'hp255', 'flags'], band: [3, 3, 3, 4, 0, 0] },
   pickups: { st: ['kind'], dy: ['x', 'z', 'y', 'v', 'pull'] }, // pull: seat + 1 it flies to (sent once; the guest flies it)
@@ -88,7 +88,7 @@ export class SnapshotEncoder {
     out.seats = r.seats.map((s) => {
       const p = s.player;
       const f = (p.dead ? SEAT_F.dead : 0) | (p.downed ? SEAT_F.downed : 0) | (p.moving ? SEAT_F.moving : 0) | (p.grounded ? SEAT_F.grounded : 0) | (p.aimT > 0 ? SEAT_F.aiming : 0) | (s.gone ? SEAT_F.gone : 0);
-      return [s.index, [this.str(s.hero.id)], [cm(p.x), cm(p.z), cm(p.y), ang8(p.facing), Math.ceil(p.hp), Math.round(s.stats?.maxHp ?? 0), Math.round(p.shield ?? 0), f, Math.round((s.reviveT ?? 0) * 100), Math.round(s.res?.value ?? 0), ang8(p.moveFacing)]];
+      return [s.index, [this.str(s.hero.id)], [cm(p.x), cm(p.z), cm(p.y), ang8(p.facing), Math.ceil(p.hp), Math.round(s.stats?.maxHp ?? 0), Math.round(p.shield ?? 0), f, Math.round((s.reviveT ?? 0) * 100), Math.round(s.res?.value ?? 0), ang8(p.moveFacing), Math.round((s.stats?.speed ?? 0) * 20) * 5]];
     });
     // thugs away from every hero update less often: full rate within NEAR m, half to FAR m, a third beyond (by id)
     this.hold = new Set();
@@ -144,7 +144,7 @@ export class SnapshotEncoder {
     return {
       a: s.abilities.map((a) => [a.def.id, a.level]),
       it: Object.entries(s.items).flatMap(([slot, list]) => list.map((i) => [i.def.id, i.tier ?? 0, i.level ?? 1, slot])),
-      rr: s.rerolls, bn: s.banishes, dn: s.downs, sp: Math.round((s.stats?.speed ?? 0) * 100), gd: s.gearDrops.map((g) => g.id),
+      rr: s.rerolls, bn: s.banishes, dn: s.downs, gd: s.gearDrops.map((g) => g.id),
       st: s.stashOn ? 1 : 0, sq: s.stashQ.length, // Stash Upgrades: on, and how many level-up cards wait
       ch: c ? { n: this.choiceId(c), k: c.kind, r: c.reason ?? '', b: !!c.banishing, c: this.run.asSeat(s, () => c.cards.map((card) => cardView(this.run, c, card))) } : null,
     };

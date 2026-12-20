@@ -29,6 +29,18 @@ const SINGLE_HP = 1e7;
 const MAP = 'little_italy';
 
 const idle = { move: () => ({ x: 0, y: 0 }), turn: () => 0, jump: () => false, signature: () => false };
+/**
+ * {circle: true}: a kiting hero instead of a statue. Runs a loop about 7 m across
+ * (one lap every ~6 s) and double-jumps every 3 s: what a speed hero (Wheels) is for.
+ */
+function circling() {
+  let t = 0, j = 0;
+  return {
+    move: () => { t += DT; return { x: Math.cos(t * 1.05), y: Math.sin(t * 1.05) }; },
+    turn: () => 0, signature: () => false,
+    jump: () => { j += DT; const k = j % 3; return (k < DT * 1.01) || (Math.abs(k - 0.35) < DT * 0.51); },
+  };
+}
 const nextFrame = () => new Promise((res) => setTimeout(res, 0));
 
 function levelUp(a, n) {
@@ -41,7 +53,7 @@ function levelUp(a, n) {
   }
 }
 
-async function test(hero, def, ups, mode, contra = false) {
+async function test(hero, def, ups, mode, contra = false, circle = false) {
   const realRandom = Math.random;
   const rng = mulberry32(1234 + def.id.length * 17 + (mode === 'crowd' ? 7 : 0));
   const restore = Save.sandbox(freshProfile());
@@ -51,7 +63,7 @@ async function test(hero, def, ups, mode, contra = false) {
   try {
     Math.random = rng;
     const map = mapById(MAP);
-    r = new Run({ hero, map, diff: 0, input: idle, ui: stubUi() });
+    r = new Run({ hero, map, diff: 0, input: circle ? circling() : idle, ui: stubUi() });
     r.hurtPlayer = () => {};
     r.end = () => { r.ended = true; };
     r.addXp = () => {};
@@ -113,7 +125,7 @@ export async function balance(opts = {}) {
       if (opts.contra) levels.push(['CB', LVL_UPS, true]); // level 8 plus one copy of its Contraband
       for (const [lvl, ups, cb] of levels) {
         for (const mode of ['single', 'crowd']) {
-          const t = await test(hero, def, ups, mode, cb);
+          const t = await test(hero, def, ups, mode, cb, !!opts.circle);
           row[`${lvl}_${mode}`] = t.dps;
           if (mode === 'crowd') row[`${lvl}_kills`] = t.kills;
           if (t.err) row.err = t.err;
