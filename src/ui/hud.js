@@ -462,9 +462,9 @@ export class Hud {
     }).join('');
     if (r.raid) {
       const rd = r.raid, fl = Math.max(0, RAID.farm - r.time);
-      const msg = rd.state === 'farm' ? `Farm XP, gold and chests. The Warden wakes in <b>${fmtTime(fl)}</b>.`
-        : rd.state === 'won' ? '✓ The Warden is down!' : 'Dodge the red. <b style="color:#5ab8ff">LOCKDOWN</b>: stand in a <b style="color:#5ab8ff">blue zone</b> or get flattened.';
-      tl.innerHTML = `<div class="titan-row raid ${rd.state}"><b>⛓️ RAID · ${r.map.name}</b><br><span class="c">${msg}</span></div>`;
+      const msg = rd.state === 'farm' ? `Farm XP, gold and chests. ${rd.cfg.farm} <b>${fmtTime(fl)}</b>.`
+        : rd.state === 'won' ? `✓ ${rd.bossName} is down!` : rd.cfg.fight;
+      tl.innerHTML = `<div class="titan-row raid ${rd.state}"><b>${r.map.icon ?? '⛓️'} RAID · ${r.map.name}</b><br><span class="c">${msg}</span></div>`;
     }
     if (r.clearedAt != null && !r.raid) {
       const ev = r.evac;
@@ -476,7 +476,7 @@ export class Hud {
     const bosses = r.mobs.list.filter((m) => m.tier >= 2 && !m.dead);
     bosses.sort((a, b) => (b.def.raid ? 1 : 0) - (a.def.raid ? 1 : 0)); // the raid boss's bar on top
     this.$('boss-bars').innerHTML = bosses.slice(0, 3).map((m) => {
-      const ticks = m.def.raid ? RAID.phases.map((f) => `<b style="left:${f * 100}%"></b>`).join('') : '';
+      const ticks = m.def.raid ? (r.raid?.cfg.phases ?? RAID.phases).map((f) => `<b style="left:${f * 100}%"></b>`).join('') : '';
       const name = m.def.raid ? `${m.def.name} · ${m.def.title}${r.raid?.phase ? ` · phase ${r.raid.phase}/3` : ''}` : m.def.name;
       return `<div class="boss-bar ${m.def.raid ? 'raid' : m.tier === 3 ? 'titan' : ''}"><div class="nm"><span>${name}</span><span>${fmtNum(Math.max(0, m.hp))}</span></div><div class="tr"><i style="width:${(Math.max(0, m.hp) / m.maxHp) * 100}%"></i>${ticks}</div></div>`;
     }).join('');
@@ -1017,7 +1017,7 @@ export class Hud {
     const raidLoot = !rl ? '' : `<div class="reward">${MARKER.icon} +${rl.markers ?? 0} ${rl.markers === 1 ? MARKER.one : MARKER.many} <span style="color:var(--muted);font-size:13px">(raid currency, account-wide: you have ${markers(Save.markers)})</span><br><span style="color:var(--muted);font-size:13px">🎲 ${roll}</span></div>`;
     panel.innerHTML = `
       <div class="end-head ${res.victory ? '' : 'lose'}"><h2>${raid ? (res.victory ? 'Raid Cleared!' : raid.state === 'boss' ? 'Raid Failed' : 'Busted!') : res.evac ? 'Got Out Clean!' : res.victory ? 'Map Cleared!' : 'Busted!'}</h2>
-      <p style="color:var(--muted);margin:0">${raid ? (res.victory ? `The Warden is down. ${run.map.name} (${run.diff.name}) raid cleared.` : raid.state === 'boss' ? `The Warden won this one (phase ${raid.phase}/3). Learn the dance and come back.` : `${run.hero.name.split(' ')[0]} never got to the Warden.`) : res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
+      <p style="color:var(--muted);margin:0">${raid ? (res.victory ? `${raid.bossName} is down. ${run.map.name} (${run.diff.name}) raid cleared.` : raid.state === 'boss' ? `${raid.bossName} won this one (phase ${raid.phase}/3). ${raid.cfg.lose}` : `${run.hero.name.split(' ')[0]} never got to ${raid.bossName.replace(/^The /, 'the ')}.`) : res.victory ? `${run.map.name} (${run.diff.name}) belongs to the family now.` : `${run.hero.name.split(' ')[0]} got put in time-out. The family remembers.`}</p>
       ${res.outcome === 'hostLeft' ? '<p style="margin:4px 0 0">📡 The host left, so the run ended here. Your rewards so far are saved.</p>' : ''}
       ${res.victory && !raid ? `<p style="margin:4px 0 0">${res.evac ? `🚁 Evacuated after ${fmtTime(res.overtime)} of overtime — <b style="color:var(--gold)">+25% hero XP & Rep</b>` : res.outcome === 'died' ? `💀 Lasted ${fmtTime(res.overtime)} after the clear, but missed the chopper (no evac bonus)` : 'Left without the chopper (no evac bonus)'}</p>` : ''}</div>
       <div class="end-sum"><div>${fmtTime(res.time)}<span>time</span></div><div>${fmtNum(res.kills)}<span>kills</span></div><div>${res.level}<span>level</span></div><div>${fmtNum(res.gold)}<span>gold</span></div><div>${raid ? `${res.victory ? '✓' : '✕'}<span>raid boss</span>` : `${run.titanKills}/${run.titans.length}<span>titans</span>`}</div></div>

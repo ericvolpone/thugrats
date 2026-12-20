@@ -488,4 +488,97 @@ export const LAYOUTS = {
       w.prop('lamp', Math.sin(a) * r, Math.cos(a) * r);
     }
   },
+
+  // ── The Scrapyard (chase raid, data/maps.js RAID_MAPS): a junkyard inside a wall of crushed cars.
+  //    North: the upper yard, UP m up (too high to jump), reached by three ramps from the lot, with
+  //    two oil pits cut into it (one ramp out of each; a catwalk over the west one) and the crusher
+  //    standing on it. South: the lot, with car stacks nobody but the Snitch gets up on, two raised
+  //    corners (one ramp each) and low junk to hop. ──
+  the_scrapyard(w, rnd) {
+    const E = 52, UP = 3.4;
+    const CARS = ['#8a1c1c', '#1c3a8a', '#d9d4c3', '#2a2a2a', '#3a6b3a', '#b8862c', '#6a2a6a', '#4a6a7a', '#7a4a2a'];
+    const car = () => C(CARS[Math.floor(rnd() * CARS.length)]);
+    const rust = '#4a3e34', dirt = '#5e584e';
+    // crushed cars: bands of car colours down every face of a stack (visual only, just proud of the faces)
+    const faces = (x0, z0, x1, z1, h) => {
+      for (let y = 0; y < h - 0.1; y += 0.85) {
+        const t = Math.min(0.75, h - y - 0.05);
+        for (let x = x0; x < x1 - 0.1; x += 4) {
+          const len = Math.min(4, x1 - x) - 0.15;
+          for (const z of [z0 - 0.06, z1 + 0.06]) w.bparts.push(paint(new THREE.BoxGeometry(len, t, 0.14).translate(x + len / 2 + 0.07, y + t / 2 + 0.05, z), car(), 0.08));
+        }
+        for (let z = z0; z < z1 - 0.1; z += 4) {
+          const len = Math.min(4, z1 - z) - 0.15;
+          for (const x of [x0 - 0.06, x1 + 0.06]) w.bparts.push(paint(new THREE.BoxGeometry(0.14, t, len).translate(x, y + t / 2 + 0.05, z + len / 2 + 0.07), car(), 0.08));
+        }
+      }
+    };
+    const stack = (x0, z0, x1, z1, h, o = {}) => {
+      w.block(x0, z0, x1, z1, h, rust, { top: o.top ?? dirt, side: rust, mm: o.mm ?? (h > UP + 0.5 ? '#8a6a4a' : '#7a7064'), stripe: o.stripe });
+      if (o.faces !== false) faces(x0, z0, x1, z1, h);
+    };
+
+    // the wall: crushed cars stacked high all round (one collider a side; the stacks are drawn per 4 m column)
+    for (const [x0, z0, x1, z1] of [[-E - 30, -E - 30, -E, E + 30], [E, -E - 30, E + 30, E + 30], [-E, -E - 30, E, -E], [-E, E, E, E + 30]]) {
+      w.rects.push({ x0, z0, x1, z1, h: 99, vh: 8, kind: 'building' });
+    }
+    for (let u = -E - 8; u < E + 8; u += 4) {
+      for (const [d, hh] of [[0, 6.5], [4, 9]]) {
+        for (const [cx, cz] of [[u + 2, -E - 2 - d], [u + 2, E + 2 + d], [-E - 2 - d, u + 2], [E + 2 + d, u + 2]]) {
+          const h = hh + rnd() * 1.6;
+          for (let y = 0; y < h; y += 0.85) w.bparts.push(paint(new THREE.BoxGeometry(3.7 + rnd() * 0.3, 0.78, 3.7 + rnd() * 0.3).rotateY((rnd() - 0.5) * 0.12).translate(cx, y + 0.39, cz), car(), 0.1));
+        }
+      }
+    }
+    w.patch(-E, -E, E, E, '#4a4640', 0.011);
+
+    // the upper yard (z < -8), built in bands round the two pits
+    for (const [x0, z0, x1, z1] of [
+      [-E, -E, E, -40],
+      [-E, -40, -36, -36], [-16, -40, E, -36],
+      [-E, -36, -36, -22], [-16, -36, 14, -22], [38, -36, E, -22],
+      [-E, -22, 14, -18], [38, -22, E, -18],
+      [-E, -18, E, -8],
+    ]) stack(x0, z0, x1, z1, UP, { stripe: '#e8b03a' });
+    // ramps up from the lot (the Snitch just jumps it)
+    const rc = { color: '#6a5e50', color2: '#5a4e42', mm: '#b8a888' };
+    for (const x of [-E, 18, E - 6]) w.ramp(x, -8, x + 6, 4, 'z', -1, UP, 0, rc); // the side ones flush with the wall (no dead-end strip)
+    // the pits: oil-black floors, one ramp out each, a catwalk across the west one
+    for (const [x0, z0, x1, z1] of [[-36, -40, -16, -22], [14, -36, 38, -18]]) {
+      w.patch(x0, z0, x1, z1, '#2a2622', 0.013);
+      for (let i = 0; i < 5; i++) w.disc(x0 + 3 + rnd() * (x1 - x0 - 6), z0 + 3 + rnd() * (z1 - z0 - 6), 1.5 + rnd() * 2.5, '#121110', 0.018);
+    }
+    w.ramp(-36, -40, -30, -30, 'z', -1, UP, 0, rc);
+    w.ramp(30, -24, 38, -18, 'x', 1, UP, 0, rc);
+    w.deck(-36, -28, -16, -24, UP, { color: '#6a5a44', color2: '#5a4a38', post: '#3a3a40', postEvery: 10, rails: ['n', 's'], rail: '#e8b03a', mm: '#9a8a70' });
+    // the crusher: a tall yellow machine on the upper yard (the Snitch's favourite perch)
+    stack(-6, -34, 4, -26, 8, { top: '#3a3a3a', faces: false, mm: '#c8a020', stripe: '#2a2a2a' });
+    w.bparts.push(paint(new THREE.BoxGeometry(10.1, 5, 8.1).translate(-1, UP + 2.5, -30), (p) => (Math.floor(p.y * 1.6) % 3 === 0 ? C('#2a2a2a') : C('#c8a020')), 0.06));
+    // the lot: car stacks only the Snitch gets up on, two raised corners, low junk to hop
+    stack(-30, 6, -22, 14, 5.4);
+    stack(22, 10, 30, 16, 5.4);
+    stack(-10, 20, -4, 26, 5.4);
+    stack(-52, 28, -30, 52, UP);
+    w.ramp(-30, 30, -22, 36, 'x', -1, UP, 0, rc);
+    stack(30, 30, 52, 52, UP);
+    w.ramp(22, 40, 30, 46, 'x', 1, UP, 0, rc);
+    stack(40, 40, 48, 48, 7.2);
+    stack(-8, 8, 10, 10, 3.0); // walls too high to jump
+    stack(32, -2, 34, 12, 3.0);
+    for (const [x0, z0] of [[-16, 0], [8, -2], [12, 28], [-40, 14], [36, 16]]) stack(x0, z0, x0 + 4, z0 + 4, 1.6);
+    // up top: wrecks and a container or two, lamps
+    w.onTop(UP, () => {
+      for (const [x, z, r] of [[-44, -46, 0], [26, -46, Math.PI / 2], [46, -12, 0], [-40, -14, Math.PI / 2], [20, -12, 0]]) w.prop('car', x, z, r, CARS[Math.floor(rnd() * CARS.length)]);
+      w.prop('container', 46, -30, 0, '#b8452c');
+      w.prop('container', -24, -46, Math.PI / 2, '#2c6bb8');
+      for (const [x, z] of [[-40, -30], [10, -44], [46, -44], [-10, -12]]) w.prop('lamp', x, z);
+      w.prop('lamp', -42, 40);
+      w.prop('lamp', 36, 36);
+    });
+    for (const [x, z] of [[-14, 36], [14, 36], [-36, -2], [38, 24], [0, 14]]) w.prop('lamp', x, z);
+    w.levels = true;
+    // the lot and the pits get loose junk: wrecks to hop, barrels, crates
+    w.scatter(['car', 'car', 'barrel', 'crate', 'dumpster', 'barrel'], 34);
+  },
+
 };

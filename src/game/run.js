@@ -468,6 +468,7 @@ export class Run {
     if (m.tier >= 1) dmg *= 1 + s.bigDmg;
     if (m.fear) dmg *= 1 + (s.fearDmg || 0.12);
     if (m.shrunkUntil > this.time) dmg *= 1 + m.shrunk;
+    if (m.vulnUntil > this.time) dmg *= 1 + m.vuln; // a winded raid boss (chaseBrain.js)
     if (s.ctrlDmg && (m.rootT > 0 || m.slowT > 0)) dmg *= 1 + s.ctrlDmg;
     if (s.burnVuln && m.burnT > 0) dmg *= 1 + s.burnVuln;
     // Crit, then overcrit: every 100% of crit chance past the first is another

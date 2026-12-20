@@ -2,14 +2,19 @@ import { rand, TAU, pick } from '../util.js';
 import { sfx } from '../audio.js';
 import { Telegraphs } from './telegraphs.js';
 import { Save } from '../save.js';
+import { BOSSES } from '../data/mobs.js';
+import { ChaseBrain, CHASE, chaseNodes } from './chaseBrain.js';
 
 /**
  * Raids (a challenge mode, entered from the hideout's Play tab). A raid map (data/maps.js
  * RAID_MAPS) runs as a normal Run with `run.raid` set:
  *   farm    RAID.farm seconds of normal waves (XP, gold, chests); no Crime Titans, no Contraband
- *   awaken  the yard clears and the raid boss climbs out of the drain in the middle
- *   boss    one big boss (RaidBrain): telegraphed AOEs to dodge, phases as its HP drops,
- *           and the Lockdown: the whole yard goes red except a couple of blue safe zones
+ *   awaken  the yard clears and the raid boss turns up
+ *   boss    one big boss, three phases as its HP drops. Which one is the map's raidBoss (RAID_BOSSES):
+ *           warden  (The Yard) RaidBrain: telegraphed AOEs to dodge, and the Lockdown (the whole
+ *                   yard goes red except a couple of blue safe zones)
+ *           snitch  (The Scrapyard) ChaseBrain (chaseBrain.js): he runs, leaps up ledges and over
+ *                   pits, and drops traps behind him; you chase
  *   won     the boss is down: the run ends as a clear a few seconds later
  * Everything is decided on the host; online guests see the boss as a mob, its attacks as
  * telegraphs (snapshot tele table, with their look) and this state through runSlow `rd`.
@@ -21,9 +26,8 @@ import { Save } from '../save.js';
 export const RAID = {
   farm: 300, // s before the boss wakes
   awaken: 4.5, // s of entrance
-  hp: 100000, // boss HP, × difficulty thug HP × hpDiff, × (1 + hpPerSeat per extra hero)
-  hpDiff: [1, 1.4, 1.9, 3, 7], // extra boss HP by difficulty: 100k / 329k / 874k / 2.55M / 10.15M solo
-  hpPerSeat: 1.2,
+  hpPerSeat: 1.2, // raid boss HP × (1 + this per extra hero)
+  // the Warden (RaidBrain)
   phases: [0.7, 0.4], // HP fractions where phase 2 and 3 start
   gap: [2.3, 1.8, 1.4], // s between attacks, by phase
   lockEvery: [48, 42, 34], // s between Lockdowns, by phase
@@ -43,6 +47,30 @@ export const RAID = {
   gearChance: [0.2, 0.4, 0.6, 0.8, 1], // chance of a gear piece the hero doesn't own yet, by difficulty
   markers: 1, // Markers per clear (once per save profile: couch co-op shares one)
 };
+/**
+ * The raid bosses (a raid map's raidBoss). HP: hp × difficulty thug HP × hpDiff[difficulty] ×
+ * (1 + RAID.hpPerSeat per extra hero). Lines: what the HUD and banners say.
+ */
+export const RAID_BOSSES = {
+  warden: {
+    boss: 'warden', kind: 'arena', phases: RAID.phases,
+    hp: 100000, hpDiff: [1, 1.4, 1.9, 3, 7], // 100k / 329k / 874k / 2.55M / 10.15M solo
+    stir: 'Something stirs in the drain…', soon: 'The Warden wakes up in', wake: ['THE WARDEN WAKES UP', 'RAID BOSS · Clear the middle!'], intro: 'RAID BOSS — dodge everything',
+    farm: 'The Warden wakes in', fight: 'Dodge the red. <b style="color:#5ab8ff">LOCKDOWN</b>: stand in a <b style="color:#5ab8ff">blue zone</b> or get flattened.',
+    card: 'big telegraphed attacks, three phases, and the Lockdown (stand in a blue zone). The thugs never stop coming.',
+    lose: 'Learn the dance and come back.',
+  },
+  snitch: {
+    boss: 'snitch', kind: 'chase', phases: CHASE.phases,
+    hp: 60000, hpDiff: [1, 1.4, 1.9, 3, 7], // 60k / 197k / 524k / 1.53M / 6.09M solo: less than the Warden, he's harder to pin down
+    stir: 'Somebody\'s been talking to the cops…', soon: 'The Snitch makes a run for it in', wake: ['THE SNITCH IS LOOSE', 'RAID BOSS · Run him down!'], intro: 'RAID BOSS — don\'t let him get away',
+    farm: 'The Snitch runs in', fight: 'Chase him down. He leaps where you can\'t: <b>take the ramps</b>. Mind the <b style="color:#ffb020">amber traps</b>; hit him hard when he\'s <b>winded</b>.',
+    card: 'he runs: leaps up ledges and over pits where you can\'t follow, drops traps behind him, throws firebombs from up high. Take the ramps and run him down.',
+    lose: 'He got away with it. Cut him off next time.',
+  },
+};
+/** A raid boss's solo HP on difficulty `di` (thug HP × `diffHp`). */
+export const raidBossHp = (cfg, di, diffHp) => cfg.hp * diffHp * (cfg.hpDiff[di] ?? 1);
 /** The raid currency: an IOU from the family. One per raid cleared, account-wide (Save.markers). */
 export const MARKER = { icon: '🧾', one: 'Marker', many: 'Markers' };
 export const markers = (n) => `${MARKER.icon} ${n} ${Math.abs(n) === 1 ? MARKER.one : MARKER.many}`;
@@ -52,7 +80,9 @@ const RED = '#ff3a24', BLUE = '#3aa8ff', AMBER = '#ff9a1f';
 export class Raid {
   constructor(run) {
     this.run = run;
+    this.cfg = RAID_BOSSES[run.map.raidBoss ?? 'warden'] ?? RAID_BOSSES.warden;
     this.R = run.map.yard ?? 40;
+    this.nodes = this.cfg.kind === 'chase' ? chaseNodes(run.world) : null; // where the Snitch can stand
     this.state = 'farm';
     this.phase = 0; // boss phase 1..3 (0 before the boss)
     this.boss = null;
@@ -118,8 +148,8 @@ export class Raid {
       for (const s of [60, 30, 10]) {
         if (left > s || this.warned.has(s)) continue;
         this.warned.add(s);
-        if (s === 10) r.ui.banner('Something stirs in the drain…', 'Get ready', false);
-        else r.toast(`🚨 The Warden wakes up in ${s}s. Grab what you can!`);
+        if (s === 10) r.ui.banner(this.cfg.stir, 'Get ready', false);
+        else r.toast(`🚨 ${this.cfg.soon} ${s}s. Grab what you can!`);
       }
       if (left <= 0) this.awaken();
     } else if (this.state === 'boss') this.fightT += dt;
@@ -131,7 +161,7 @@ export class Raid {
     }
     if (this.state === 'awaken') {
       this.t -= dt;
-      if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
+      if (this.cfg.kind === 'chase') { if (Math.random() < dt * 8) r.fx.burst(this.at.x, this.at.y + 0.3, this.at.z, AMBER, 3, 3, 0.4); } else if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
       if (this.t <= 0) this.spawnBoss();
     }
   }
@@ -142,11 +172,20 @@ export class Raid {
     this.state = 'awaken';
     this.t = RAID.awaken;
     r.bossWarn = null; // no timed boss in the middle of the raid
-    r.ui.banner('THE WARDEN WAKES UP', 'RAID BOSS · Clear the middle!', true);
+    r.ui.banner(...this.cfg.wake, true);
     sfx('titan');
     r.shake(0.6);
     // the yard goes quiet: every thug drops where it stands (and leaves its loot)
     for (const m of [...r.mobs.list]) if (!m.dead) r.kill(m, null);
+    if (this.cfg.kind === 'chase') {
+      // the Snitch pops out of a wreck a little way off (a raised spot if there's one), marked
+      const p = r.focusSeat().player;
+      const far = this.nodes.filter((n) => { const d = Math.hypot(n.x - p.x, n.z - p.z); return d > 16 && d < 28; });
+      this.at = pick(far.filter((n) => n.y > 0).length ? far.filter((n) => n.y > 0) : far.length ? far : this.nodes);
+      const t = r.telegraphs.add('circle', { x: this.at.x, z: this.at.z, y: this.at.y, r: 4, look: 'haze', color: AMBER }, RAID.awaken, () => r.fx.burst(this.at.x, this.at.y + 0.5, this.at.z, '#3a3834', 40, 7, 0.8));
+      if (t) t.owner = this;
+      return;
+    }
     const t = r.telegraphs.add('circle', { x: 0, z: 0, r: 11, look: 'haze', color: RED }, RAID.awaken, (tt) => {
       this.hurtIn((p) => Telegraphs.contains(tt, p.x, p.z, p.radius * 0.6), 0.35);
       r.fx.explosion(0, 0, 9, AMBER);
@@ -157,32 +196,36 @@ export class Raid {
 
   spawnBoss() {
     const r = this.run;
-    const m = r.mobs.spawnBoss('warden', 0, 0);
+    const chase = this.cfg.kind === 'chase', at = chase ? this.at : { x: 0, z: 0, y: 0 };
+    const m = r.mobs.spawnBoss(this.cfg.boss, at.x, at.z);
     m.hp = m.maxHp = this.bossMaxHp();
     m.dmg = m.def.dmg * r.diff.dmg;
     m.raidBoss = true;
     m.spawnT = 0;
-    m.facing = Math.atan2(r.player.x, r.player.z);
-    m.brain = new RaidBrain(r, m, this);
+    m.facing = Math.atan2(r.player.x - at.x, r.player.z - at.z);
+    if (chase) m.y = m.gy = at.y;
+    m.brain = chase ? new ChaseBrain(r, m, this) : new RaidBrain(r, m, this);
     this.boss = m;
     this.state = 'boss';
     this.phase = 1;
     this.fightT = 0;
     this.eliteT = RAID.eliteEvery[1] * (r.diff.boss ?? 1) * 0.75;
     r.nextWave = r.time + RAID.waveEvery[1] * 0.5; // the first wave of the fight comes early
-    r.ui.banner(m.def.name, 'RAID BOSS — dodge everything', true);
+    r.ui.banner(m.def.name, this.cfg.intro, true);
     r.shake(0.9);
     sfx('titan');
+    if (chase) { r.fx.burst(at.x, at.y + 1, at.z, '#3a3834', 60, 9, 0.9); return; }
     r.fx.ring(0, 0, 6, AMBER, 0.5);
     r.fx.ring(0, 0, 16, RED, 0.8);
     r.fx.burst(0, 1, 0, '#3a3834', 60, 9, 0.9);
   }
 
-  /** The boss's HP: RAID.hp × difficulty thug HP × hpDiff × (1 + hpPerSeat per extra hero). */
+  /** The boss's HP: its hp × difficulty thug HP × hpDiff × (1 + hpPerSeat per extra hero). */
   bossMaxHp() {
     const r = this.run, n = Math.max(1, r.seats.filter((s) => !s.gone).length);
-    return Math.round(RAID.hp * r.diff.hp * (RAID.hpDiff[r.diffIndex] ?? 1) * (1 + RAID.hpPerSeat * (n - 1)));
+    return Math.round(raidBossHp(this.cfg, r.diffIndex, r.diff.hp) * (1 + RAID.hpPerSeat * (n - 1)));
   }
+  get bossName() { return BOSSES[this.cfg.boss]?.name ?? 'The raid boss'; }
 
   /** Run.kill: the raid boss is down. */
   bossDown(m) {

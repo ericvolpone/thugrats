@@ -197,10 +197,10 @@ window.thugrats = {
   home,                                   // the hideout screen
   runs: () => storedRuns(),               // run logs kept in this browser
   exportRuns: () => exportRuns(),         // download them as one JSON file
-  raid: { // raids (game/raid.js): play('the_yard') starts one; skip(5) jumps to 5 s before the boss wakes
-    play: (diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, 'the_yard', diff, p2)),
+  raid: { // raids (game/raid.js): play(diff, hero, p2, map) starts one (the_yard / the_scrapyard); skip(5) jumps to 5 s before the boss wakes
+    play: (diff = 0, hero = home.heroId, p2 = null, map = 'the_yard') => transition(() => startRun(hero, map, diff, p2)),
     skip: (left = 5) => run?.raid?.skip(left) ?? 'not a raid',
-    get state() { return run?.raid ? { state: run.raid.state, phase: run.raid.phase, farmLeft: Math.round(run.raid.farmLeft), bossHp: run.raid.boss ? Math.round(run.raid.boss.hp) : null } : null; },
+    get state() { return run?.raid ? { state: run.raid.state, phase: run.raid.phase, farmLeft: Math.round(run.raid.farmLeft), bossHp: run.raid.boss ? Math.round(run.raid.boss.hp) : null, mode: run.raid.boss?.brain?.mode, stats: run.raid.boss?.brain?.stats } : null; },
     hurt: (frac = 0.5) => { const b = run?.raid?.boss; if (b && !b.dead) { b.hp = Math.max(1, b.maxHp * frac); } return b?.hp; }, // dev: set the boss to a share of its HP
   },
   clear: () => { if (run && run.clearedAt == null) { run.clearedAt = run.time; run.evac = new Evac(run); } }, // skip to the evac

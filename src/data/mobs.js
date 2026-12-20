@@ -63,6 +63,13 @@ export const MOBS = {
   champion_guard: { name: 'Praetorian', model: 'champion_guard', speed: 2.5, hp: 145, dmg: 19, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35, armor: 0.25 },
 
   security: { name: 'Casino Security', model: 'security', speed: 3.8, hp: 38, dmg: 10, atkCd: 1.1, reach: 0.6, radius: 0.6, xp: 2, gold: 0.18 },
+  // The Scrapyard (chase raid)
+  junk_dog: { name: 'Junkyard Dog', h: 0.9, model: 'junk_dog', speed: 6.6, hp: 15, dmg: 6, atkCd: 0.8, reach: 0.5, radius: 0.5, xp: 2, gold: 0.1 },
+  trash_panda: { name: 'Trash Panda', h: 0.7, model: 'trash_panda', speed: 5.8, hp: 11, dmg: 4, atkCd: 0.8, reach: 0.4, radius: 0.42, xp: 1, gold: 0.08, climb: true },
+  scrapper: { name: 'Scrapper', model: 'scrapper', speed: 3.6, hp: 32, dmg: 9, atkCd: 1.1, reach: 0.6, radius: 0.55, xp: 2, gold: 0.16 },
+  hubcap_hurler: { name: 'Hubcap Hurler', model: 'hubcap_hurler', speed: 3.2, hp: 28, dmg: 6, atkCd: 1.2, reach: 0.5, radius: 0.55, xp: 3, gold: 0.22,
+    ranged: { dmg: 9, range: 13, cd: 2.4, speed: 13, keep: 9, color: '#d8dce4', size: 0.34 } },
+  repo_man: { name: 'Repo Man', model: 'repo_man', speed: 2.5, hp: 140, dmg: 18, atkCd: 1.6, reach: 0.9, radius: 0.8, xp: 6, gold: 0.35, armor: 0.3 },
 };
 
 /**
@@ -327,9 +334,22 @@ export const BOSSES = {
       { type: 'nova', cd: 7, count: 18, dmg: 15, speed: 10, color: '#f2c94c' },
     ],
   },
+  // the Scrapyard's timed boss (the chase raid's farm)
+  scrap_baron: {
+    name: 'The Scrap Baron', title: 'Junk King', model: 'scrap_baron', scale: 1.9, hp: 1500, dmg: 22, speed: 3.2, radius: 1.2,
+    mechanics: [
+      { type: 'slam', cd: 6, radius: 3.5, delay: 1.2, dmg: 28 },
+      { type: 'barrage', cd: 7, count: 6, dmg: 12, speed: 15, spread: 0.7, color: '#d8dce4' },
+    ],
+  },
   // the raid boss (game/raid.js): its attacks come from RaidBrain, not `mechanics`; hp is set by the raid
   warden: {
     name: 'The Warden', title: 'Raid Boss', model: 'warden', scale: 3.7, hp: 1, dmg: 30, speed: 2.5, radius: 2.4, titan: true, raid: true, armor: 0,
+    mechanics: [],
+  },
+  // the chase raid's boss (game/chaseBrain.js): he runs, leaps and drops traps; hp is set by the raid
+  snitch: {
+    name: 'The Snitch', title: 'Raid Boss', model: 'snitch', scale: 2.5, hp: 1, dmg: 24, speed: 4.6, radius: 1.5, titan: true, raid: true, armor: 0,
     mechanics: [],
   },
   big_lou: {

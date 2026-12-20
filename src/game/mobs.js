@@ -287,6 +287,8 @@ export class MobManager {
       const fs = multi ? p.seat.stats : s0;
       m.fear = fs.fearRadius > 0 && pdist < fs.fearRadius + m.radius;
       if (m.brain) m.brain.update(dt, pdist);
+      // a boss that moves itself (the chase raid's Snitch: game/chaseBrain.js): none of the walking below
+      if (m.brain?.drive) { m.brain.drive(dt); m.zoneSlow = 0; continue; }
 
       // chase the player, or a cardboard decoy that's closer (bosses aren't fooled)
       let tgt = p;
@@ -488,7 +490,7 @@ export class MobManager {
           m.z += (dz / d) * overlap * wm;
         });
         const bx = m.x, bz = m.z;
-        if (!(m.hj && m.hj.wind <= 0)) world.collide(m, m.radius, m.y, m.height); // mid-leap: sail over the lip
+        if (!(m.hj && m.hj.wind <= 0) && !m.brain?.air) world.collide(m, m.radius, m.y, m.height); // mid-leap: sail over the lip
         // wall slam: a thug knocked hard into a wall (m.slam set by an ability) takes damage
         if (m.slam && !m.dead) {
           if (m.slam.until < run.time) m.slam = null;

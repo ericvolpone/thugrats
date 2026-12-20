@@ -121,7 +121,7 @@ export const stubUi = () => new Proxy({}, { get: (_, k) => (k === 'then' ? undef
  * another island just drops you in the pit. The bot keeps its own flow field seeded at the
  * target (the mobs' pathing, flow.js) and follows it instead. Null = walk straight.
  */
-function levelRoute(st, world, px, pz, py, tx, tz) {
+export function levelRoute(st, world, px, pz, py, tx, tz) {
   if (!world.map.spawnTop || Math.hypot(tx - px, tz - pz) < 3) return null;
   st.ff ??= new FlowField(world);
   st.ff.t = 0;

@@ -109,6 +109,10 @@ function adult(o) {
       add(new THREE.IcosahedronGeometry(0.1, 0).translate(hx, 1.15, 0.42), C('#b9bec6')); break;
     case 'gavel': add(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 5).rotateX(1).translate(hx, 0.85, 0.2), C('#5a3a1f'));
       add(new THREE.CylinderGeometry(0.08, 0.08, 0.24, 8).rotateZ(Math.PI / 2).translate(hx, 0.95, 0.38), C('#5a3a1f')); break;
+    case 'briefcase':
+      add(new THREE.BoxGeometry(0.1, 0.32, 0.42).translate(hx + 0.04, 0.55, 0.05), C('#5a3a1f'));
+      add(new THREE.BoxGeometry(0.03, 0.06, 0.16).translate(hx + 0.04, 0.74, 0.05), C('#c9a227'));
+      break;
     case 'mic': add(new THREE.CylinderGeometry(0.03, 0.02, 0.25, 6).rotateX(0.5).translate(hx, 0.85, 0.15), dark);
       add(new THREE.IcosahedronGeometry(0.06, 0).translate(hx, 0.95, 0.22), C('#999')); break;
     default: break;
@@ -132,6 +136,7 @@ function quadruped(o) {
     add(new THREE.ConeGeometry(0.07, o.ears ?? 0.14, 4).translate(x * 0.1, 0.66, 0.38), C(o.ear ?? o.fur));
     for (const z of [-0.25, 0.22]) add(new THREE.BoxGeometry(0.08, 0.22, 0.08).translate(x * 0.13, 0.11, z), fur);
   }
+  if (o.mask) add(new THREE.BoxGeometry(0.3, 0.07, 0.14).translate(0, 0.53, 0.5), C(o.mask)); // a bandit mask (trash panda)
   if (o.tail === 'long') add(new THREE.CylinderGeometry(0.02, 0.035, 0.6, 4).rotateX(1.3).translate(0, 0.3, -0.62), C(o.tailColor ?? '#d99a9a'));
   else add(new THREE.CylinderGeometry(0.03, 0.05, 0.3, 5).rotateX(-0.8).translate(0, 0.5, -0.45), fur);
   if (o.vest) add(new THREE.IcosahedronGeometry(0.31, 1).scale(0.82, 0.55, 0.8).translate(0, 0.42, 0.05), C(o.vest));
@@ -190,6 +195,15 @@ registerMob('dealer_supreme', () => adult({ shirt: '#f4f4f4', vest: '#0d3a1a', p
 
 // ── Raids ──
 registerMob('warden', () => adult({ shirt: '#3a3f2e', pants: '#24261c', vest: '#1c1e16', hat: 'cop', hatColor: '#15160f', badge: true, cape: '#2a1010', collar: '#c9a227', belt: '#c9a227', girth: 1.9, belly: true, mustache: true, hair: '#9a9a9a', glasses: '#111', prop: 'baton', tie: '#8a1a1a' }));
+
+registerMob('snitch', () => adult({ shirt: '#7a6a4a', pants: '#3a3428', cape: '#8a7a56', collar: '#8a7a56', belt: '#5a4a30', hat: 'fedora', hatColor: '#4a3e2a', glasses: '#111', prop: 'briefcase', girth: 0.85, hair: '#2a2016', mustache: true, skin: '#d8a888' }));
+// The Scrapyard (the chase raid)
+registerMob('junk_dog', () => quadruped({ fur: '#3a3430', belly: '#6a5a4a', vest: '#8a1c1c', size: 1.15, ears: 0.18 }));
+registerMob('trash_panda', () => quadruped({ fur: '#7a7a80', belly: '#c8c8cc', ear: '#2a2a2e', tail: 'long', tailColor: '#3a3a3e', mask: '#1a1a1e', size: 0.8, ears: 0.13 }));
+registerMob('scrapper', () => adult({ shirt: '#4a5a3a', pants: '#3a4a5a', apron: '#5a4a3a', hat: 'beanie', hatColor: '#c8501e', prop: 'wrench', glasses: '#333' }));
+registerMob('hubcap_hurler', () => adult({ shirt: '#c8c8cc', pants: '#2a2a3a', vest: '#2a2a2a', hat: 'cap', hatColor: '#8a1c1c', prop: 'cards', skin: '#c8906a' }));
+registerMob('repo_man', () => adult({ shirt: '#2a2a2e', pants: '#1a1a20', vest: '#e6f23a', hat: 'cap', hatColor: '#1a1a20', prop: 'hook', girth: 1.4, belly: true, mustache: true }));
+registerMob('scrap_baron', () => adult({ shirt: '#5a3a2a', pants: '#2a2a2a', vest: '#8a6a3a', collar: '#c9a227', tie: '#c9a227', hat: 'fedora', hatColor: '#3a2a1a', prop: 'wrench', girth: 1.5, belly: true, mustache: true, hair: '#ccc' }));
 
 // ── Pets ─────────────────────────────────────────────────────
 // Chinatown

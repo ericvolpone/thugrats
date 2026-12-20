@@ -275,14 +275,17 @@ export const MAP_DEFAULTS = {
 };
 
 /**
- * Raid arenas (game/raid.js): not in the map list. A raid map is a small round yard
- * (half = arena half-size, yard = the yard's radius) with no Crime Titans: farm, then
- * the raid boss wakes in the middle.
+ * Raid arenas (game/raid.js): not in the map list. No Crime Titans: farm, then the raid boss
+ * (raidBoss: a key of raid.js RAID_BOSSES). half = arena half-size.
+ *   the_yard       a small round yard (yard = its radius); the Warden wakes in the middle
+ *   the_scrapyard  a chase: ledges, pits and car stacks; the Snitch runs, leaps and drops traps
  */
 export const RAID_MAPS = [
   {
     id: 'the_yard',
     raid: true,
+    raidBoss: 'warden',
+    icon: '⛓️',
     layout: 'the_yard',
     half: 46,
     yard: 40,
@@ -305,6 +308,37 @@ export const RAID_MAPS = [
     bosses: ['officer_donut'],
     titans: [],
     bossSpawns: [[-24, -20], [24, -20], [0, -30]],
+  },
+  {
+    // the chase raid (layouts.js the_scrapyard): the north half is the upper yard (UP m up, reached by
+    // three ramps from the lot) with two pits cut in it; car stacks the hero can't climb all over.
+    // spawnTop: thugs (and the boss) turn up on the raised floors too.
+    id: 'the_scrapyard',
+    raid: true,
+    raidBoss: 'snitch',
+    icon: '🚗',
+    layout: 'the_scrapyard',
+    half: 56,
+    spawn: [0, 40],
+    spawnTop: true,
+    name: 'The Scrapyard',
+    blurb: 'Car stacks, a crusher and two oil pits. Farm the scrappers, then run the Snitch down before he gets away with it.',
+    theme: {
+      ground: '#4e4a44', street: '#3e3a36', line: '#e8b03a', sidewalk: '#6a6258',
+      buildings: ['#6a5a4a', '#5a4e44', '#7a6a58'], water: '#1a1a18',
+      sky: '#16141c', fog: '#2a2630', hemi: ['#ffd8b0', '#2e2a34'], sun: '#ffd0a0',
+      props: ['car', 'barrel', 'crate', 'dumpster'],
+    },
+    roster: [
+      { mob: 'junk_dog', from: 0, w: 9 },
+      { mob: 'trash_panda', from: 0.5, w: 7 },
+      { mob: 'scrapper', from: 1, w: 7 },
+      { mob: 'hubcap_hurler', from: 2, w: 4 },
+      { mob: 'repo_man', from: 3.5, w: 3 },
+    ],
+    bosses: ['scrap_baron'],
+    titans: [],
+    bossSpawns: [[-36, 22], [36, 4], [0, -46]],
   },
 ];
 

@@ -109,7 +109,7 @@ No server and no accounts: browsers connect directly (WebRTC). Each friend plays
 
 ## Raids (challenge mode)
 
-A raid is one long fight against a raid boss. It's on the hideout's **Play** tab, under the maps: **⛓️ Raid: The Yard**. Normal is always open; each harder difficulty opens once your hero has cleared any map on the one below it. Solo, couch co-op and online co-op all work (online: the host clicks the raid's difficulty, like a map's).
+A raid is one long fight against a raid boss. There are two, on the hideout's **Play** tab under the maps: **⛓️ Raid: The Yard** (the Warden: stand and dodge) and **🚗 Raid: The Scrapyard** (the Snitch: a chase). Normal is always open; each harder difficulty opens once your hero has cleared any map on the one below it. Solo, couch co-op and online co-op all work (online: the host clicks the raid's difficulty, like a map's).
 
 - **The Yard:** a round prison yard with high walls, smaller than the maps.
 - **Farm (5:00):** busier than a map. More thugs and more often, by difficulty (×1 / 1.15 / 1.4 / 1.75 / 2.4 spawn rate and thugs kept up; up to 380 alive at once on Inferno, 340 elsewhere). Elites are 1.8× as common (plus a flat 1%, so they show up from the start), and a squad of elites (2, 3 from Nightmare, 4 on Inferno) comes in from the wall every ~36 s. Timed bosses come at 1:10, then every 1:20 (a map: 2:30 and 2:30), ×the difficulty's boss timer. No Crime Titans and no Contraband: the Black Market is shut. The timer at the top counts down to the boss (`☠ BOSS IN 4:12`).
@@ -120,13 +120,31 @@ A raid is one long fight against a raid boss. It's on the hideout's **Play** tab
   - **Shockwaves:** rings in two beats. Stand in a gap for the first beat, then step into a band that just went off before the second.
   - **Chasing puddles:** purple circles that follow a hero, stop for a moment, then burst. One per hero from phase 2.
   - **🔵 Lockdown (the big one):** the whole yard turns red except 2 blue safe zones (3 with 3+ heroes; bigger in co-op, smaller in phase 3). It goes off after 6.5 s. Anyone not standing in a blue zone takes 92% of their max HP. There's always a zone within reach of every hero.
-- **Win or lose:** kill the Warden and the raid is cleared (end screen **Raid Cleared!**). If everyone goes down, it's **Raid Failed**. A raid pays what any run pays (hero XP and Rep, a clear's bonus for a win) and records no map clear.
+
+- **Win or lose:** kill the raid boss and the raid is cleared (end screen **Raid Cleared!**). If everyone goes down, it's **Raid Failed**. A raid pays what any run pays (hero XP and Rep, a clear's bonus for a win) and records no map clear.
 - **Raid loot (a clear only, `Raid.onEnd`):**
   - **A gear roll:** 20% / 40% / 60% / 80% / 100% by difficulty for one piece your hero doesn't own yet, from **any** of its sets (any map). It shows on the end screen and goes in the Gear tab. In co-op every hero rolls for itself.
   - **🧾 1 Marker:** the raid currency (a Marker is an IOU from the family). Account-wide, saved in `src/save.js` (`Save.markers`, `Save.addMarkers`), shown in the hideout's top bar, on the raid card and on the end screen. Couch co-op shares one save, so it's paid once; each online guest gets its own. Nothing spends Markers yet.
-- **Tuning:** everything is in `RAID` at the top of `src/game/raid.js`: farm length, boss HP (per difficulty and per hero), phase thresholds, attack gaps, Lockdown timing and damage, the director (chaos, thug cap, elites, squads, timed bosses, waves, the fight's spawn ramp) and the loot (gear chance, Markers).
+- **Tuning:** everything is at the top of `src/game/raid.js`: `RAID_BOSSES` (each raid boss's HP by difficulty, its lines) and `RAID`: farm length, HP per extra hero, phase thresholds, attack gaps, Lockdown timing and damage, the director (chaos, thug cap, elites, squads, timed bosses, waves, the fight's spawn ramp) and the loot (gear chance, Markers).
 - **Online:** the host runs the boss. Guests see it as a mob, its attacks as telegraphs (each one carries its look, so the safe zones and the cut-out yard draw the same), and the raid state through the snapshot.
-- Dev: `thugrats.raid.play(diff)`, `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({hero, diff, heroes, god})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 15 min on Inferno (~11k DPS). A strong build (40–50k DPS) takes 3.5–4 min on Inferno. `thugrats.raidLab.online()` checks a host and a guest over the loopback.
+- Dev: `thugrats.raid.play(diff, hero, p2, map)` (map: `the_yard` or `the_scrapyard`), `thugrats.raid.skip(5)` (5 s before the boss wakes), `thugrats.raid.hurt(0.5)` (boss to 50% HP), `thugrats.raid.state`. `thugrats.raidLab({map, hero, diff, heroes, god, trace})` runs headless raids with a bot that dodges and finds the safe zones, and reports fight length, boss DPS and damage taken by attack. The bot plays a fresh profile (no gear or talents), so it's far weaker than a geared hero: `raidLab({hero: 'prof', god: true})` takes about 3 min on Normal and 15 min on Inferno (~11k DPS). A strong build (40–50k DPS) takes 3.5–4 min on Inferno. `thugrats.raidLab.online({map})` checks a host and a guest over the loopback.
+
+### 🚗 The Scrapyard (the chase raid)
+
+Same farm-then-boss structure, same director and loot as the Yard; a different arena, roster and boss.
+
+- **The map** (`layouts.js the_scrapyard`, 112 m square inside a wall of crushed cars): the north half is the **upper yard**, 3.4 m up (too high to jump), reached by three ramps from the lot. Two **oil pits** are cut into it, with one ramp out of each and a catwalk over the west one. The crusher (8 m) stands on it. The south half is the lot: **car stacks** (5.4 m and 7.2 m) nobody but the Snitch gets up on, two raised corners with a ramp each, 3 m walls you have to go round, and low junk to hop. Thugs spawn on the raised floors too (`spawnTop`).
+- **The thugs:** Junkyard Dogs, Trash Pandas (they climb walls), Scrappers, Hubcap Hurlers (ranged) and Repo Men (armoured). Timed boss: the Scrap Baron.
+- **The Snitch** (`src/game/chaseBrain.js`, tuning in `CHASE`): he doesn't fight, he runs. Solo HP 60k on Normal, 197k Hard, 524k Nightmare, 1.53M Vendetta, 6.09M Inferno (60% of the Warden's: you spend half the fight chasing), +120% per extra hero.
+  - **Running:** each leg he picks a spot about 16 m from the nearest hero, away from the crew, with some randomness. He runs it if he can walk it; if it's up a ledge, across a pit or onto a stack, he **leaps** (a short crouch, then an arc, with an amber landing circle; landing on you hurts). You take the ramps. Leaps come every 6.5 / 5 / 3.8 s by phase.
+  - **Traps:** amber circles he drops behind him while he runs (every 2.6 / 1.9 / 1.4 s; three across his trail in phase 3). Step on one and it snaps (a red flash, 0.45 s): 22% of your max HP. Left alone it goes off by itself after 16 s.
+  - **Panic:** get within 8 m and he sprints (×1.55 for 1.4 s) and drops a trap at your feet.
+  - **Perches:** at the end of a leg (always on a tall stack) he may stop to throw **firebombs** (orange circles on you, 26%; at every hero in phase 3). If everyone's more than 30 m behind, he waits there and taunts until someone's within 18 m.
+  - **Winded:** every 36 / 30 / 25 s he stops dead for 5 / 4.5 / 4 s and takes **+50% damage**. That's the window to burn him.
+  - **Pinned:** stay on top of him for 1.3 s and he shoves (a red ring round him, 30%), then leaps clear.
+  - **Phases** at 70% and 40%: he leaps to the highest spot in reach. Phase 2: he phones his crew (dogs and repo men round the heroes every 30 s, 24 s in phase 3). Phase 3: faster, more traps.
+  - Slows and roots work on him at half strength.
+- `raidLab({map: 'the_scrapyard', god: true})`: the bot (Lenny, no gear) wins on Normal in about 4 min at ~250 DPS. The same bot does ~440 DPS on the Warden (about 3:45), so chasing costs roughly half your damage uptime.
 
 ### Crews (summons)
 Hired Goon, Made Men, Little Brother, Body Double and Robo-Nanny are **always on**: once
@@ -466,7 +484,8 @@ src/
     flow.js            3D flow field: floors per cell, walk/drop/hop edges, BFS from the hero
     seeThrough.js      dithered cutouts: hero cylinder + area cutaway (decks clear overhead)
     bossBrain.js       boss/titan mechanics → telegraphs.js (ground warnings: classic, haze, safe, lockdown looks)
-    raid.js            raids: farm → raid boss (RaidBrain: phases, Lockdown safe zones), RAID tuning
+    raid.js            raids: farm → raid boss (RaidBrain: phases, Lockdown safe zones), RAID / RAID_BOSSES tuning
+    chaseBrain.js      the chase raid's boss (the Snitch): routes, leaps, traps, perches, CHASE tuning
     combat.js          bullets, lobs, zones, traps, cars, orbits, marks, goons
     world.js           arena drawing, levels (deck/ramp/roof/block), collision + floor queries
                        (indexed in an 8 m grid); layouts.js = one layout per map
