@@ -7,6 +7,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sfx } from '../audio.js';
 import { Save } from '../save.js';
 import { crewSpeed } from '../heroes/common.js';
+import { HOP_MAX } from './flow.js';
+import { STEP } from './world.js';
+
+const GOON_GRAVITY = 26;
+const GOON_FAR = 18; // further than this from the hero: blink back to them
+const GOON_STUCK = 2.2; // seconds without getting closer: blink back
 
 const GOON_MODES = ['nearest', 'strongest', 'cluster'];
 
@@ -358,13 +364,14 @@ export class Combat {
     // helpers take turns at three target priorities: near the hero, the strongest, the biggest pack
     const mine = this.goons.filter((q) => q.seat === this.run.seat && (q.crew || q.permanent)).length;
     const mode = o.mode ?? (o.permanent ? 'strongest' : GOON_MODES[mine % GOON_MODES.length]);
-    const g = { ...o, model, mode, x: p.x + Math.sin(a) * 1.4, z: p.z + Math.cos(a) * 1.4, facing: 0, atkT: 0.3, swing: 0, target: null, retarget: 0, popT: 0, seat: this.run.seat };
+    const g = { ...o, model, mode, x: p.x + Math.sin(a) * 1.4, z: p.z + Math.cos(a) * 1.4, facing: 0, atkT: 0.3, swing: 0, target: null, retarget: 0, popT: 0, seat: this.run.seat, y: 0, vy: 0, grounded: true, hopCd: 0, losT: 0, flowT: 0, progT: 0.5, lastD: Infinity, stuckT: 0 };
+    g.y = this.run.world.groundAt(g.x, g.z, p.y ?? 0);
     g.size = o.permanent ? 1.3 : 0.95; // the Godfather is the big one
     model.root.scale.setScalar(0.01); // pops in (see updateGoons)
-    model.root.position.set(g.x, 0, g.z);
+    model.root.position.set(g.x, g.y, g.z);
     this.scene.add(model.root);
     this.goons.push(g);
-    this.run.fx.burst(g.x, 0.6, g.z, '#ffffff', 14, 3);
+    this.run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 14, 3);
     this.run.fx.ring?.(g.x, g.z, 1.2, '#ffffff', 0.35);
     return g;
   }
@@ -696,7 +703,7 @@ export class Combat {
       if (!g.permanent) {
         g.life -= dt;
         if (g.life <= 0) {
-          run.fx.burst(g.x, 0.6, g.z, '#ffffff', 10, 3);
+          run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
           this.scene.remove(g.model.root);
           this.goons.splice(i, 1);
           continue;
@@ -725,9 +732,57 @@ export class Combat {
       const reach = g.target ? g.target.radius + (g.reach ?? 0.9) : 0.6;
       if (d > reach) {
         const sp = 7.5 * Math.min(1, d / 2);
-        g.x += (dx / d) * sp * dt;
-        g.z += (dz / d) * sp * dt;
+        let nx = dx / d, nz = dz / d, flowHop = false;
+        const flow = run.mobs.flow, hd = Math.hypot(p.x - g.x, p.z - g.z);
+        // a wall in the way, or a different level: follow the mobs' flow field (it leads to the hero,
+        // and targets are always picked near the hero), then go straight in once the line is clear
+        g.losT -= dt;
+        if (g.losT <= 0) {
+          g.losT = 0.3;
+          const ty = g.target ? (g.target.y ?? 0) : (p.y ?? 0);
+          if (Math.abs(ty - g.y) > 1.2 || flow.blockedLine(g.x, g.z, tx, tz, g.y)) g.flowT = Math.max(g.flowT, 0.6);
+        }
+        // not getting any closer: walk the field for a while; still stuck after that: blink back.
+        // While walking the field, progress is measured along it (going round a building first gets further away)
+        g.progT -= dt;
+        if (g.progT <= 0) {
+          g.progT = 0.5;
+          const along = g.flowT > 0 && g.seat === run.seats[0] ? flow.stepsFrom(g.x, g.z, g.y) : -1;
+          const prog = along >= 0 && along < 0xffff ? along * 2 + 1000 : d; // two metres a step; offset keeps the two scales apart
+          if (prog > g.lastD - 0.3 && Math.abs(prog - g.lastD) < 500) { g.flowT = Math.max(g.flowT, 2); g.stuckT += 0.5; } else g.stuckT = 0;
+          g.lastD = prog;
+        }
+        if (g.flowT > 0) {
+          g.flowT -= dt;
+          // the field leads to seat 0's hero; other seats' crews lean on the blink below
+          const f = g.seat === run.seats[0] && hd > 2.5 ? flow.dir(g.x, g.z, g.y) : null;
+          if (f) { nx = f.x; nz = f.z; flowHop = f.hop; }
+        }
+        // hop onto / over low props in the way, like the thugs do
+        g.hopCd -= dt;
+        if (g.grounded && g.hopCd <= 0) {
+          const ax = g.x + nx * 1.1, az = g.z + nz * 1.1;
+          const top = run.world.groundAt(ax, az, g.y, HOP_MAX);
+          if ((top > g.y + STEP - 0.1 || (flowHop && top > g.y + 0.2)) && (flowHop || !run.world.rampAt(ax, az))) {
+            g.vy = Math.sqrt(2 * GOON_GRAVITY * (top - g.y + 0.45));
+            g.grounded = false;
+            g.hopCd = 0.6;
+          }
+        }
+        g.x += nx * sp * dt;
+        g.z += nz * sp * dt;
         moving = true;
+      } else if (!g.target && Math.abs((p.y ?? 0) - g.y) > 1.5) g.stuckT += dt; // next to the hero but on another level: no way up found
+      else { g.stuckT = 0; g.lastD = d; }
+      // lost: too far from the hero, or stuck on something: pop back in beside them
+      if (g.stuckT >= GOON_STUCK || Math.hypot(p.x - g.x, p.z - g.z) > GOON_FAR) {
+        run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 8, 3);
+        const a = rand(0, TAU);
+        g.x = p.x + Math.sin(a) * 1.4; g.z = p.z + Math.cos(a) * 1.4;
+        g.y = run.world.groundAt(g.x, g.z, p.y ?? 0); g.vy = 0; g.grounded = true;
+        g.stuckT = 0; g.flowT = 0; g.lastD = Infinity; g.popT = 0;
+        g.model.root.scale.setScalar(0.01);
+        run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
       }
       if (d > 0.1) g.facing = Math.atan2(dx, dz);
       g.atkT -= dt;
@@ -748,8 +803,16 @@ export class Combat {
         }
         else run.hit(g.target, dmg, g.ability, { knock: 4, fromX: g.x, fromZ: g.z });
       }
-      run.world.collide(g, 0.4);
-      g.model.root.position.set(g.x, 0, g.z);
+      // stick to the floor (ramps), or fall / land on whatever is under us
+      const gy = run.world.groundAt(g.x, g.z, g.y);
+      if (g.grounded && g.vy <= 0 && g.y - gy < 0.5) g.y = gy;
+      else {
+        g.vy -= GOON_GRAVITY * dt;
+        g.y += g.vy * dt;
+        if (g.y <= gy) { g.y = gy; g.vy = 0; g.grounded = true; } else g.grounded = false;
+      }
+      run.world.collide(g, 0.4, g.y);
+      g.model.root.position.set(g.x, g.y, g.z);
       g.model.root.rotation.y = g.facing;
       g.model.animator.update(dt, { move: moving ? 1 : 0, aiming: g.swing > 0, shoot: g.swing, hurt: 0, dead: false });
     }
