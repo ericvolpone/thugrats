@@ -165,12 +165,12 @@ export class Combat {
       vy = this.aimVy(o.x, o.z, y, s, c, range, speed);
     }
     this.bullets.push({
-      x: o.x, z: o.z, y, vy, vx: s * speed, vz: c * speed, angle: o.angle, left: range,
+      x: o.x, z: o.z, y, vy, vx: s * speed, vz: c * speed, angle: o.angle, left: range, x0: o.x, z0: o.z, y0: y,
       dmg: o.dmg, pierce: o.pierce ?? 0, bounce: o.bounce ?? 0, size: o.size ?? 1, color: o.color ?? '#ffe38a',
       ability: o.ability, hit: new Set(), explode: o.explode, knock: o.knock ?? 0.8, speed, onHit: o.onHit, seat: this.run.seat,
     });
     this.run.net?.shot(this.bullets[this.bullets.length - 1]);
-    this.run.fx.muzzle(o.x, y, o.z);
+    this.run.fx.muzzleAt(o.x, y, o.z);
   }
 
   /** Absolute spawn height for a shot at (x, z) with height y (floor-relative if low). */
@@ -206,11 +206,23 @@ export class Combat {
     this.run.net?.eshot(this.eshots[this.eshots.length - 1]);
   }
 
+  /**
+   * A thrown thing arcing from the hero (or o.x, o.z) to (tx, tz). It leaves from the thrower's
+   * floor and comes down on the floor at the target (off a roof into the street, up onto a deck).
+   */
   lob(o) {
     const p = this.run.player;
     if (this.lobs.length >= MAX_L) return o.onLand(o.tx, o.tz);
-    this.lobs.push({ x0: o.x ?? p.x, z0: o.z ?? p.z, tx: o.tx, tz: o.tz, t: 0, dur: o.dur ?? 0.7, kind: o.kind, onLand: o.onLand, small: o.small, h: o.h ?? (o.small ? 1.5 : 3.2), color: o.color, seat: this.run.seat });
+    const x0 = o.x ?? p.x, z0 = o.z ?? p.z;
+    const fy0 = o.x == null ? p.ground ?? p.y : this.run.floorNear(x0, z0), fy1 = this.run.floorNear(o.tx, o.tz);
+    this.lobs.push({ x0, z0, fy0, fy1, tx: o.tx, tz: o.tz, t: 0, dur: o.dur ?? 0.7, kind: o.kind, onLand: o.onLand, small: o.small, h: o.h ?? (o.small ? 1.5 : 3.2), color: o.color, seat: this.run.seat });
     this.run.net?.lob(this.lobs[this.lobs.length - 1]);
+  }
+
+  /** Height of lob l at progress k (0..1): hand height on the thrower's floor, down onto the target's. */
+  lobY(l, k) {
+    const a = (l.fy0 ?? 0) + 1, b = (l.fy1 ?? 0) + 0.2;
+    return a + (b - a) * k + Math.sin(k * Math.PI) * l.h;
   }
 
   zone(o) {
@@ -218,7 +230,7 @@ export class Combat {
     const map = zoneTexture(o.kind);
     const mesh = new THREE.Mesh(this.zoneGeo, styleZoneMaterial(new THREE.MeshBasicMaterial({ color: map && o.kind === 'fire' ? '#ffffff' : color, map, transparent: true, opacity: 0.45, depthWrite: false }), color));
     // on maps with raised floors the patch lies on the level under it (the floor nearest the hero's height)
-    const fy = this.run.world.levels ? this.run.world.levelAt(o.x, o.z, (this.run.player?.y ?? 0) + 0.3) : 0;
+    const fy = this.run.floorNear(o.x, o.z);
     mesh.position.set(o.x, fy + 0.07 + (this.zoneY = ((this.zoneY ?? 0) + 0.002) % 0.02), o.z);
     mesh.rotation.y = rand(0, TAU);
     mesh.scale.setScalar(o.r);
@@ -228,16 +240,17 @@ export class Combat {
     // costs frames: fill rate, not the damage logic)
     const hidden = !Save.groundFx();
     if (!hidden) this.scene.add(mesh);
-    this.zones.push({ ...o, t: 0, tick: 0, mesh, hidden, seat: this.run.seat });
+    this.zones.push({ ...o, fy, t: 0, tick: 0, mesh, hidden, seat: this.run.seat });
   }
 
   trap(o) {
     const g = new THREE.Group();
     for (const geo of this.trapGeo) g.add(new THREE.Mesh(geo, MATS.flat));
-    g.position.set(o.x, 0, o.z);
+    const fy = o.y ?? this.run.levelNear(o.x, o.z); // dropped by the hero: the level under it, not a thug's
+    g.position.set(o.x, fy, o.z);
     g.rotation.y = rand(0, TAU);
     this.scene.add(g);
-    this.traps.push({ ...o, mesh: g, arm: 0.6, t: 0, seat: this.run.seat });
+    this.traps.push({ ...o, fy, mesh: g, arm: 0.6, t: 0, seat: this.run.seat });
   }
 
   car(o) {
@@ -245,10 +258,11 @@ export class Combat {
     const s = Math.sin(o.angle), c = Math.cos(o.angle);
     const len = 30;
     const x0 = o.x - s * len, z0 = o.z - c * len;
-    mesh.position.set(x0, 0, z0);
+    const fy = this.run.floorNear(o.x, o.z);
+    mesh.position.set(x0, fy, z0);
     mesh.rotation.y = o.angle;
     this.scene.add(mesh);
-    this.cars.push({ ...o, mesh, x: x0, z: z0, vx: s * 42, vz: c * 42, left: len * 2, hit: new Set(), seat: this.run.seat });
+    this.cars.push({ ...o, fy, mesh, x: x0, z: z0, vx: s * 42, vz: c * 42, left: len * 2, hit: new Set(), seat: this.run.seat });
     sfx('car', 0.2);
   }
 
@@ -270,7 +284,7 @@ export class Combat {
     }
     model.root.visible = true;
     this.scene.add(model.root);
-    this.shadows.push({ model, x0: x, z0: z, angle, len, dur, t: 0, onStep, color: color ?? '#8a5ac8', seat: this.run.seat });
+    this.shadows.push({ model, x0: x, z0: z, y: this.run.floorNear(x, z), angle, len, dur, t: 0, onStep, color: color ?? '#8a5ac8', seat: this.run.seat });
   }
 
   /**
@@ -299,12 +313,13 @@ export class Combat {
       ring.position.y = 0.06;
       d = { g, ring };
     }
-    d.g.position.set(x, 0, z);
+    const fy = this.run.levelNear(x, z);
+    d.g.position.set(x, fy, z);
     d.g.rotation.set(0, Math.atan2(this.run.camera.position.x - x, this.run.camera.position.z - z), 0); // face the camera
-    d.ring.position.set(x, 0.06, z);
+    d.ring.position.set(x, fy + 0.06, z);
     d.ring.scale.setScalar(lure);
     this.scene.add(d.g, d.ring);
-    Object.assign(d, { x, z, life, lure, ability, onEnd, t: 0, hitT: 0, radius: 0.5, seat: this.run.seat });
+    Object.assign(d, { x, z, y: fy, life, lure, ability, onEnd, t: 0, hitT: 0, radius: 0.5, seat: this.run.seat });
     this.decoys.push(d);
     return d;
   }
@@ -312,7 +327,7 @@ export class Combat {
   /** A thug landed a hit on a decoy: it wobbles and sheds cardboard. */
   hitDecoy(d) {
     d.hitT = 0.25;
-    this.run.fx.burst(d.x, 1, d.z, '#c8a060', 2, 2.5, 0.35, 0.8);
+    this.run.fx.burstAt(d.x, (d.y ?? 0) + 1, d.z, '#c8a060', 2, 2.5, 0.35, 0.8);
   }
 
   /** A faint disc on the ground showing how far an aura reaches (made on first use). */
@@ -323,7 +338,7 @@ export class Combat {
       o.disc.rotation.x = -Math.PI / 2;
       this.scene.add(o.disc);
     }
-    o.disc.position.set(p.x, 0.06, p.z);
+    o.disc.position.set(p.x, (p.ground ?? p.y ?? 0) + 0.06, p.z);
     o.disc.scale.setScalar(Math.max(0.01, R));
   }
 
@@ -344,6 +359,12 @@ export class Combat {
     }
     o.count = a.stat('count');
     o.r = a.stat('area');
+  }
+
+  /** Height the objects of orbit / aura o circle at: chest height on its owner (seat). */
+  orbitY(o) {
+    const p = o.seat?.player ?? this.run.player;
+    return (p.y ?? 0) + 0.8;
   }
 
   mark(mob, delay, cb) {
@@ -371,7 +392,7 @@ export class Combat {
     model.root.position.set(g.x, g.y, g.z);
     this.scene.add(model.root);
     this.goons.push(g);
-    this.run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 14, 3);
+    this.run.fx.burstAt(g.x, g.y + 0.6, g.z, '#ffffff', 14, 3);
     this.run.fx.ring?.(g.x, g.z, 1.2, '#ffffff', 0.35);
     return g;
   }
@@ -407,7 +428,7 @@ export class Combat {
           b.hit.add(m.id);
           b.vy = 0; // pierce on at the height it hit
           run.hit(m, b.dmg, b.ability, { knock: b.knock, fromX: b.x - b.vx, fromZ: b.z - b.vz });
-          if (b.explode) run.explode(b.x, b.z, b.explode.r, b.dmg * b.explode.dmg, b.ability, { small: true, color: b.explode.color });
+          if (b.explode) run.explode(b.x, b.z, b.explode.r, b.dmg * b.explode.dmg, b.ability, { small: true, color: b.explode.color, y: m.y });
           b.onHit?.(m, b);
           if (b.pierce > 0) { b.pierce--; return; }
           if (b.bounce > 0) {
@@ -485,7 +506,7 @@ export class Combat {
       l.t += dt;
       const k = Math.min(1, l.t / l.dur);
       const x = l.x0 + (l.tx - l.x0) * k, z = l.z0 + (l.tz - l.z0) * k;
-      const y = 0.8 * (1 - k) + Math.sin(k * Math.PI) * l.h + 0.2;
+      const y = this.lobY(l, k);
       if (k >= 1) {
         this.lobs.splice(i, 1);
         l.onLand(l.tx, l.tz);
@@ -498,7 +519,7 @@ export class Combat {
       this.lMesh.setMatrixAt(n, _m);
       this.lMesh.setColorAt(n, _c.set(l.color ?? LOB_COLORS[l.kind] ?? '#888'));
       n++;
-      if (l.kind === 'molotov' && Math.random() < 0.5) run.fx.burst(x, y, z, '#ff9a2a', 1, 0.5, 0.25, 0.6, 0);
+      if (l.kind === 'molotov' && Math.random() < 0.5) run.fx.burstAt(x, y, z, '#ff9a2a', 1, 0.5, 0.25, 0.6, 0);
     }
     this.lMesh.count = n;
     this.lMesh.instanceMatrix.needsUpdate = true;
@@ -522,34 +543,34 @@ export class Combat {
         zn.mesh.scale.set(zn.r * grow * wob, 1, zn.r * grow / wob);
         if (look.bubble && Math.random() < dt * 5 * zn.r) {
           const a = rand(0, TAU), r = Math.sqrt(Math.random()) * zn.r * 0.9;
-          run.fx.burst(zn.x + Math.sin(a) * r, 0.15, zn.z + Math.cos(a) * r, zn.mesh.material.color.getStyle(), 2, 1.2, 0.35, 0.8, 6);
+          run.fx.burstAt(zn.x + Math.sin(a) * r, zn.fy + 0.15, zn.z + Math.cos(a) * r, zn.mesh.material.color.getStyle(), 2, 1.2, 0.35, 0.8, 6);
         }
         if (look.puff && Math.random() < dt * 3 * zn.r) {
           const a = rand(0, TAU), r = Math.sqrt(Math.random()) * zn.r * 0.8;
-          run.fx.burst(zn.x + Math.sin(a) * r, 0.4, zn.z + Math.cos(a) * r, zn.mesh.material.color.getStyle(), 1, 0.6, 1.1, 2.2, -1.2);
+          run.fx.burstAt(zn.x + Math.sin(a) * r, zn.fy + 0.4, zn.z + Math.cos(a) * r, zn.mesh.material.color.getStyle(), 1, 0.6, 1.1, 2.2, -1.2);
         }
         if (look.inward && Math.random() < dt * 10) {
           const a = rand(0, TAU);
-          run.fx.burst(zn.x + Math.sin(a) * zn.r, 0.3, zn.z + Math.cos(a) * zn.r, '#c08cff', 1, 0.3, 0.5, 0.8, 0);
+          run.fx.burstAt(zn.x + Math.sin(a) * zn.r, zn.fy + 0.3, zn.z + Math.cos(a) * zn.r, '#c08cff', 1, 0.3, 0.5, 0.8, 0);
         }
       }
-      if (zn.slow) mobs.each(zn.x, zn.z, zn.r, (m) => { m.zoneSlow = Math.max(m.zoneSlow, m.tier >= 2 ? zn.slow * 0.4 : zn.slow); });
+      if (zn.slow) mobs.each(zn.x, zn.z, zn.r, (m) => { m.zoneSlow = Math.max(m.zoneSlow, m.tier >= 2 ? zn.slow * 0.4 : zn.slow); }, zn.fy);
       if (zn.pull) mobs.each(zn.x, zn.z, zn.r, (m) => {
         if (m.tier >= 2) return;
         const dx = zn.x - m.x, dz = zn.z - m.z, d = Math.hypot(dx, dz) || 1;
         if (d > 0.6) { m.x += (dx / d) * zn.pull * dt * (m.tier ? 0.4 : 1); m.z += (dz / d) * zn.pull * dt * (m.tier ? 0.4 : 1); }
-      });
-      if (zn.follow) { zn.x = run.player.x; zn.z = run.player.z; zn.mesh.position.set(zn.x, run.player.ground + 0.07, zn.z); }
+      }, zn.fy);
+      if (zn.follow) { zn.x = run.player.x; zn.z = run.player.z; zn.fy = run.player.ground; zn.mesh.position.set(zn.x, zn.fy + 0.07, zn.z); }
       zn.onTick?.(zn, dt);
       if (zn.dps) {
         zn.tick -= dt;
         if (zn.tick <= 0) {
           zn.tick = 0.5;
-          mobs.each(zn.x, zn.z, zn.r, (m) => run.hit(m, zn.dps * 0.5, zn.ability, { noCrit: true, isBurn: zn.kind === 'fire', color: zn.kind === 'fire' ? '#ff9a3d' : '#cfe' }));
+          mobs.each(zn.x, zn.z, zn.r, (m) => run.hit(m, zn.dps * 0.5, zn.ability, { noCrit: true, isBurn: zn.kind === 'fire', color: zn.kind === 'fire' ? '#ff9a3d' : '#cfe' }), zn.fy);
         }
         if (zn.kind === 'fire' && !zn.hidden && Math.random() < dt * 14 * zn.r) {
           const a = rand(0, TAU), r = Math.sqrt(Math.random()) * zn.r;
-          run.fx.burst(zn.x + Math.sin(a) * r, 0.2, zn.z + Math.cos(a) * r, Math.random() < 0.5 ? '#ff7a1a' : '#ffd23f', 1, 1.2, 0.5, 1, -3);
+          run.fx.burstAt(zn.x + Math.sin(a) * r, zn.fy + 0.2, zn.z + Math.cos(a) * r, Math.random() < 0.5 ? '#ff7a1a' : '#ffd23f', 1, 1.2, 0.5, 1, -3);
         }
       }
       if (zn.t >= zn.life) { this.scene.remove(zn.mesh); zn.mesh.material.dispose(); this.zones.splice(i, 1); }
@@ -562,12 +583,12 @@ export class Combat {
       if (!t) continue; // a trigger (chain reactions) can remove other traps mid-loop
       t.t += dt;
       t.arm -= dt;
-      t.mesh.position.y = Math.abs(Math.sin(t.t * 6)) * 0.05;
-      if (Math.random() < dt * 8) run.fx.burst(t.x, 0.45, t.z, '#ffd23f', 1, 1, 0.3, 0.5, 0);
-      if (t.arm <= 0 && mobs.count(t.x, t.z, t.trigger) > 0) {
+      t.mesh.position.y = t.fy + Math.abs(Math.sin(t.t * 6)) * 0.05;
+      if (Math.random() < dt * 8) run.fx.burstAt(t.x, t.fy + 0.45, t.z, '#ffd23f', 1, 1, 0.3, 0.5, 0);
+      if (t.arm <= 0 && mobs.count(t.x, t.z, t.trigger, t.fy) > 0) {
         this.scene.remove(t.mesh);
         this.traps.splice(i, 1);
-        if (run.stats.trapRoot) for (const m of mobs.near(t.x, t.z, t.trigger * 2.2)) m.rootT = Math.max(m.rootT, m.tier >= 2 ? 0.25 : run.stats.trapRoot);
+        if (run.stats.trapRoot) for (const m of mobs.near(t.x, t.z, t.trigger * 2.2, t.fy)) m.rootT = Math.max(m.rootT, m.tier >= 2 ? 0.25 : run.stats.trapRoot);
         t.onTrigger(t.x, t.z);
       }
     }
@@ -579,15 +600,15 @@ export class Combat {
       c.x += c.vx * dt;
       c.z += c.vz * dt;
       c.left -= Math.hypot(c.vx, c.vz) * dt;
-      c.mesh.position.set(c.x, Math.abs(Math.sin(c.left)) * 0.06, c.z);
+      c.mesh.position.set(c.x, c.fy + Math.abs(Math.sin(c.left)) * 0.06, c.z);
       mobs.each(c.x, c.z, c.width * 0.75, (m) => {
         if (c.hit.has(m.id)) return;
         c.hit.add(m.id);
         // fling sideways off the hood
         const side = Math.sign((m.x - c.x) * c.vz - (m.z - c.z) * c.vx) || 1;
         run.hit(m, c.dmg, c.ability, { knock: 10, fromX: m.x - c.vz * side, fromZ: m.z + c.vx * side });
-      });
-      if (Math.random() < 0.5) run.fx.burst(c.x - c.vx * 0.05, 0.3, c.z - c.vz * 0.05, '#777', 1, 1, 0.5, 1.2, -1);
+      }, c.fy);
+      if (Math.random() < 0.5) run.fx.burstAt(c.x - c.vx * 0.05, c.fy + 0.3, c.z - c.vz * 0.05, '#777', 1, 1, 0.5, 1.2, -1);
       if (c.left <= 0) {
         if (run.stats.nitro && c.ability) run.explode(c.x - c.vx * 0.4, c.z - c.vz * 0.4, 3.2, c.dmg * run.stats.nitro, c.ability);
         this.scene.remove(c.mesh);
@@ -621,7 +642,7 @@ export class Combat {
           if (m.dead) return;
           run.hit(m, dmg, o.ability, { knock: (o.knock ?? 3) * 0.35, fromX: p.x, fromZ: p.z });
           o.onHit?.(m);
-        });
+        }, p.y); // an aura circles at its owner's height
       }
       if (o.aura) this.orbitDisc(o, p, R);
       const rings = o.count >= 7 ? 3 : o.count >= 3 ? 2 : 1;
@@ -645,12 +666,12 @@ export class Combat {
           else _e.set(0, a + run.time * 4, 0.3);
           _q.setFromEuler(_e);
           _e.order = 'XYZ';
-          _m.compose(_v.set(x, (motion === 'flat' ? 0.9 : 0.8) + bob, z), _q, _s.set(grow, grow, grow));
+          _m.compose(_v.set(x, p.y + (motion === 'flat' ? 0.9 : 0.8) + bob, z), _q, _s.set(grow, grow, grow));
           if (mesh === this.oMesh) mesh.setColorAt(c, _c.set(o.color ?? '#3da35a'));
           mesh.setMatrixAt(c, _m);
           used[mesh.uuid] = c + 1;
         }
-        if (Math.random() < dt * 3) run.fx.burst(x, 0.8, z, o.spark ?? '#7be495', 1, 1.5, 0.6, 0.7, 2);
+        if (Math.random() < dt * 3) run.fx.burstAt(x, p.y + 0.8, z, o.spark ?? '#7be495', 1, 1.5, 0.6, 0.7, 2);
       }
     }
     for (const mesh of [this.oMesh, ...Object.values(this.auraMeshes)]) {
@@ -681,7 +702,7 @@ export class Combat {
       run.useSeat(mk.seat);
       mk.t -= dt;
       const m = mk.mob;
-      mk.mesh.position.set(m.x, m.height + 0.8, m.z);
+      mk.mesh.position.set(m.x, (m.y ?? 0) + m.height + 0.8, m.z);
       mk.mesh.rotation.set(-0.9, 0, run.time * 3);
       mk.mesh.scale.setScalar(1 + Math.max(0, mk.t) * 0.8);
       if (mk.t <= 0 || m.dead) {
@@ -703,7 +724,7 @@ export class Combat {
       if (!g.permanent) {
         g.life -= dt;
         if (g.life <= 0) {
-          run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
+          run.fx.burstAt(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
           this.scene.remove(g.model.root);
           this.goons.splice(i, 1);
           continue;
@@ -782,13 +803,13 @@ export class Combat {
       else { g.stuckT = 0; g.lastD = d; }
       // lost: too far from the hero, or stuck on something: pop back in beside them
       if (g.stuckT >= GOON_STUCK || Math.hypot(p.x - g.x, p.z - g.z) > GOON_FAR) {
-        run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 8, 3);
+        run.fx.burstAt(g.x, g.y + 0.6, g.z, '#ffffff', 8, 3);
         const a = rand(0, TAU);
         g.x = p.x + Math.sin(a) * 1.4; g.z = p.z + Math.cos(a) * 1.4;
         g.y = run.world.groundAt(g.x, g.z, p.y ?? 0); g.vy = 0; g.grounded = true;
         g.stuckT = 0; g.flowT = 0; g.lastD = Infinity; g.popT = 0;
         g.model.root.scale.setScalar(0.01);
-        run.fx.burst(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
+        run.fx.burstAt(g.x, g.y + 0.6, g.z, '#ffffff', 10, 3);
       }
       if (d > 0.1) g.facing = Math.atan2(dx, dz);
       g.atkT -= dt;
@@ -805,7 +826,7 @@ export class Combat {
         else if (g.permanent) {
           // the Don's swing cleaves everything around his target
           const src = { def: { id: 'godfather', tags: [] } }, t = g.target;
-          run.mobs.each(t.x, t.z, 1.8, (m) => { if (!m.dead) run.hit(m, dmg, src, { knock: 4, fromX: g.x, fromZ: g.z }); });
+          run.mobs.each(t.x, t.z, 1.8, (m) => { if (!m.dead) run.hit(m, dmg, src, { knock: 4, fromX: g.x, fromZ: g.z }); }, t.y);
         }
         else run.hit(g.target, dmg, g.ability, { knock: 4, fromX: g.x, fromZ: g.z });
       }
@@ -833,10 +854,10 @@ export class Combat {
       const x = sh.x0 + Math.sin(sh.angle) * sh.len * e, z = sh.z0 + Math.cos(sh.angle) * sh.len * e;
       if (k < 1) sh.onStep?.(x, z, k);
       const root = sh.model.root;
-      root.position.set(x, 0, z);
+      root.position.set(x, sh.y ?? 0, z);
       root.rotation.y = sh.angle;
       sh.model.animator.update(dt, { move: k < 1 ? 1 : 0, aiming: false, shoot: 0, hurt: 0, dead: false, air: false });
-      if (Math.random() < dt * 40 && k < 1) run.fx.burst(x, 0.6, z, sh.color, 1, 1.5, 0.4, 0.8, 1);
+      if (Math.random() < dt * 40 && k < 1) run.fx.burstAt(x, (sh.y ?? 0) + 0.6, z, sh.color, 1, 1.5, 0.4, 0.8, 1);
       if (sh.t > sh.dur + 0.25) {
         this.scene.remove(root);
         this.shadowPool.push(sh.model);

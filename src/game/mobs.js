@@ -34,6 +34,16 @@ export const TIER_NAMES = ['Thug', 'Elite', 'Boss', 'Crime Titan'];
 
 let nextId = 1;
 
+/**
+ * Is mob m on the level of floor y, for an area effect lying on that floor? Its feet are no more
+ * than a hop above it (on a car, mid-hop, up a stair) and its body reaches down to it (a flyer
+ * swooping, the top of a stair below). A thug on a deck 5 m up, or in the street under one, isn't.
+ */
+export function reaches(m, y) {
+  const my = m.y ?? 0;
+  return my <= y + 1.6 && my + (m.height ?? 1.8) + (m.def?.fly ?? 0) >= y - 0.3;
+}
+
 export class MobManager {
   constructor(run) {
     this.run = run;
@@ -96,7 +106,7 @@ export class MobManager {
       scale: elite ? 1.45 : 1,
       xp: def.xp * (elite ? 6 : 1) * sc.xp,
     });
-    if (this.run.map.spawnTop) m.y = m.gy = this.run.world.standY(x, z); // up on an island / tier
+    m.y = m.gy = this.run.spawnY(x, z); // up on an island / tier (map.spawnTop), else the street
     if (!elite) this.batch(def.model);
     else this.batch(def.model);
     return m;
@@ -113,7 +123,7 @@ export class MobManager {
     });
     m.boss = def;
     m.titanCfg = titanCfg;
-    if (this.run.map.spawnTop) m.y = m.gy = this.run.world.standY(x, z);
+    m.y = m.gy = this.run.world.standY(x, z); // boss pads and altars up on a block / roof / island: on its top
     m.mesh = new THREE.Mesh(mobGeometry(def.model), MATS.flat);
     m.mesh.scale.setScalar(def.scale);
     this.scene.add(m.mesh);
@@ -149,8 +159,12 @@ export class MobManager {
     }
   }
 
-  /** Calls fn(m) for every live mob whose body overlaps the circle (x, z, r). */
-  each(x, z, r, fn) {
+  /**
+   * Calls fn(m) for every live mob whose body overlaps the circle (x, z, r). y (a floor height):
+   * only mobs on that floor's level (see reaches); null = any height (targeting, line of fire).
+   */
+  each(x, z, r, fn, y = null) {
+    if (y != null && !this.run.world.levels) y = null; // flat maps: everything is on the street
     const pad = 3; // biggest radius we care about
     const c0x = Math.floor((x - r - pad) / CELL), c1x = Math.floor((x + r + pad) / CELL);
     const c0z = Math.floor((z - r - pad) / CELL), c1z = Math.floor((z + r + pad) / CELL);
@@ -161,22 +175,31 @@ export class MobManager {
         for (const m of arr) {
           if (m.dead) continue;
           const dx = m.x - x, dz = m.z - z, rr = r + m.radius;
-          if (dx * dx + dz * dz <= rr * rr) fn(m);
+          if (dx * dx + dz * dz <= rr * rr && (y == null || reaches(m, y))) fn(m);
         }
       }
     }
   }
 
-  near(x, z, r) {
+  /**
+   * Live mobs within r of (x, z) on the floor y (default: the floor there, Run.floorNear: the
+   * hero's, the thug's, the level). Area hits, splashes and "anyone near?" checks use this, so a
+   * blast on a deck doesn't reach the street below. Pass y = null for any height.
+   */
+  near(x, z, r, y = this.floorAt(x, z)) {
     const out = [];
-    this.each(x, z, r, (m) => out.push(m));
+    this.each(x, z, r, (m) => out.push(m), y);
     return out;
   }
 
-  count(x, z, r) {
+  count(x, z, r, y = this.floorAt(x, z)) {
     let n = 0;
-    this.each(x, z, r, () => n++);
+    this.each(x, z, r, () => n++, y);
     return n;
+  }
+
+  floorAt(x, z) {
+    return this.run.world.levels ? this.run.floorNear(x, z) : null;
   }
 
   /** 'strongest' ranks by tier only (boss > elite > regular); closest wins within a tier. */
@@ -382,7 +405,7 @@ export class MobManager {
           if (j.wind <= 0) {
             m.vy = Math.sqrt(2 * GRAVITY * Math.max(0.5, j.ly - m.y + 1.1));
             m.grounded = false;
-            run.fx.burst(m.x, m.y + 0.1, m.z, '#d8d2c8', 8, 3, 0.35, 0.8);
+            run.fx.burstAt(m.x, m.y + 0.1, m.z, '#d8d2c8', 8, 3, 0.35, 0.8);
           }
         } else if (m.y > j.ly + 0.2) {
           const hx = j.lx - m.x, hz = j.lz - m.z, hd = Math.hypot(hx, hz);
@@ -470,7 +493,7 @@ export class MobManager {
         m.x = sx;
         m.z = sz;
         m.spawnT = 0;
-        m.y = run.map.spawnTop ? run.world.standY(sx, sz) : 0; m.vy = 0; m.grounded = true; m.flowT = 0; m.climb = 0; m.stuckT = 0;
+        m.y = run.spawnY(sx, sz); m.vy = 0; m.grounded = true; m.flowT = 0; m.climb = 0; m.stuckT = 0;
         if (m.hj) this.endHighJump(m);
       }
     }
@@ -554,7 +577,7 @@ export class MobManager {
     const tele = run.telegraphs.add('circle', { x: lx, z: lz, r, y: ly }, wind + air + 0.25, (tt) => {
       if (m.dead) return;
       run.hurtIn((pp) => Math.abs(pp.y - ly) < 1.4 && run.telegraphs.constructor.contains(tt, pp.x, pp.z, pp.radius * 0.5), m.dmg * (boss ? 1 : 0.6), m);
-      run.fx.burst(lx, ly + 0.15, lz, '#d8d2c8', boss ? 16 : 8, boss ? 5 : 3, 0.35, 0.8);
+      run.fx.burstAt(lx, ly + 0.15, lz, '#d8d2c8', boss ? 16 : 8, boss ? 5 : 3, 0.35, 0.8);
       if (boss) run.shake(0.12);
     });
     if (tele) tele.owner = m;

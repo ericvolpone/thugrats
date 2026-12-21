@@ -244,7 +244,7 @@ export const BABYFACE_ABILITIES = [
       for (let i = 0; i < shots; i++) run.later(i * 0.13, () => {
         if (t.dead) return;
         const m = run.player.muzzlePos();
-        run.fx.beam(m.x, m.z, t.x, t.z, crit ? '#ffd23f' : '#fff2c0', 0.08, 0.12, m.y);
+        run.fx.beam(m.x, m.z, t.x, t.z, crit ? '#ffd23f' : '#fff2c0', 0.08, 0.12, m.y - run.player.ground);
         const weak = spotted(run, t);
         precisionHit(run, t, a.stat('damage'), a, crit ? { forceCrit: true, knock: 1.5 } : { noCrit: true, knock: 1.5 });
         if (weak) gainFocus(run, f.tapFocus ?? 0);
@@ -443,8 +443,8 @@ function deadeyeShot(run) {
   if (!t) return;
   spot(run, run.abilityById('spotter'), t);
   const m = p.muzzlePos();
-  run.fx.beam(m.x, m.z, t.x, t.z, '#ffd23f', 0.14, 0.18, m.y);
-  run.fx.muzzle(m.x, m.y, m.z);
+  run.fx.beam(m.x, m.z, t.x, t.z, '#ffd23f', 0.14, 0.18, m.y - p.ground);
+  run.fx.muzzleAt(m.x, m.y, m.z);
   rifleShot(run, a, t, false, true);
   setLast(run, t);
   p.aim(t.x, t.z, 0.3);

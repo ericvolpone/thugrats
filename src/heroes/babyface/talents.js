@@ -165,7 +165,7 @@ export const BABYFACE_TALENTS = [
       c.link('hit_list', null, 'kill', 1, (run, p, ev) => {
         for (const a of run.abilities) if (!a.def.aura && a !== ev.src) a.cd *= 0.6;
         focus(run, 5);
-        run.pickups.coin(ev.x, ev.z, 2);
+        run.pickups.coin(ev.x, ev.z, 2, ev.y);
       }, { icd: 0.25 });
     } },
 ];

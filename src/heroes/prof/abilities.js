@@ -282,7 +282,7 @@ function stir(run, zn, a, dt, cap) {
   zn.mixT = (zn.mixT ?? 0.5) - dt;
   if (zn.mixT > 0) return;
   zn.mixT = 0.5;
-  const inside = run.mobs.near(zn.x, zn.z, zn.r);
+  const inside = run.mobs.near(zn.x, zn.z, zn.r, zn.fy);
   const donors = [];
   for (const m of inside) for (const k of ELEMENTS) if (statusN(run, m, k)) donors.push({ m, k, pot: m.st[k].pot ?? potOf(a) });
   if (!donors.length) return;
@@ -392,7 +392,7 @@ const dosing = (run, a, key, extra) => (zn, dt) => {
   zn.doseT = (zn.doseT ?? 0) - dt;
   if (zn.doseT <= 0) {
     zn.doseT = 0.5;
-    for (const m of run.mobs.near(zn.x, zn.z, zn.r)) dose(run, m, key, a);
+    for (const m of run.mobs.near(zn.x, zn.z, zn.r, zn.fy)) dose(run, m, key, a);
   }
   extra?.(zn, dt);
 };
@@ -577,7 +577,7 @@ export const PROF_ABILITIES = [
     upgrades: [DMG, CD, AREA],
     ready(run, a) {
       let best = null, bn = 0;
-      for (const m of run.mobs.near(run.player.x, run.player.z, a.stat('range'))) {
+      for (const m of run.mobs.near(run.player.x, run.player.z, a.stat('range'), null)) {
         const n = elementsOn(run, m) * 10 + (m.tier ?? 0);
         if (n > bn) { bn = n; best = m; }
       }

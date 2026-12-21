@@ -326,7 +326,7 @@ export class Run {
       if (ch < 1 && Math.random() >= ch) continue;
       L.next = this.time + L.icd;
       ev.src = src;
-      if (ev.m && ev.x == null) { ev.x = ev.m.x; ev.z = ev.m.z; }
+      if (ev.m && ev.x == null) { ev.x = ev.m.x; ev.z = ev.m.z; ev.y = ev.m.y; }
       // a proc from ANOTHER ability gets its own damage-meter line ("Knives (✴️ proc)")
       const who = partner && src?.def && src.def.id !== partner.def.id ? this.procAlias(partner, src.def.id) : partner;
       this.procDepth++;
@@ -363,6 +363,45 @@ export class Run {
   toast(msg) { this.ui.toast(msg); }
 
   shoot(o) { this.combat.shoot(o); }
+
+  /**
+   * The floor a point in the fight belongs to (0 on flat maps): a hero's floor if one stands
+   * there, else the nearest thug's, else the level under the hero's height (and if that's inside a
+   * raised block, its top). Lobs, auras, traps, decoys, ground zones and FX sit on this, so on a
+   * deck, roof or island they're drawn up there instead of down at y = 0.
+   */
+  floorNear(x, z) {
+    const w = this.world;
+    if (!w.levels) return 0;
+    for (const s of this.seats) {
+      const p = s.player;
+      if ((p.x - x) ** 2 + (p.z - z) ** 2 < 2.25) return p.ground ?? p.y ?? 0;
+    }
+    // the nearest thug; stacked thugs (one on a deck, one under it): the one nearer the hero's height
+    const ref = this.player?.y ?? 0;
+    let best = null, bd = Infinity;
+    this.mobs.each(x, z, 1.2, (m) => {
+      const d = (m.x - x) ** 2 + (m.z - z) ** 2 + 0.02 * ((m.y ?? 0) - ref) ** 2; // (a tie-break, not a preference)
+      if (!m.dead && d < bd) { bd = d; best = m; }
+    });
+    if (best) return best.y ?? 0;
+    return this.levelNear(x, z);
+  }
+
+  /** The level floor at (x, z) at or under the hero's height (a raised block's top if that's inside one): where the hero drops a trap or a decoy. */
+  levelNear(x, z) {
+    const w = this.world;
+    if (!w.levels) return 0;
+    const f = w.levelAt(x, z, (this.player?.y ?? 0) + 0.3);
+    return w.solidAt(x, z, 0, f + 0.3) ? w.standY(x, z) : f;
+  }
+
+  /** Height y at (x, z) as drawn: low values are above floorNear (0.5 = half a metre up), higher ones absolute (see Combat.shotY). */
+  liftY(x, z, y) {
+    if (!this.world.levels) return y;
+    const f = this.floorNear(x, z);
+    return (f > 2.5 ? y < 2.5 : y < f + 0.3) ? f + y : y;
+  }
   enemyShot(o) { this.combat.enemyShot(o); }
   lob(o) { this.combat.lob(o); }
   zone(o) { this.combat.zone(o); }
@@ -392,6 +431,48 @@ export class Run {
     };
   }
 
+  /**
+   * Can a thug turn up at (x, z)? Inside the arena, standing on spawnY there, with no wall within
+   * `pad` at body height. Every spawn path (ring, waves, leash, fallback) goes through this.
+   */
+  spawnOk(x, z, pad = 1, edge = 3) {
+    const w = this.world, lim = w.half - edge;
+    if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
+    return !w.solidAt(x, z, pad, this.spawnY(x, z) + 0.7); // (posts and lamps are circles: collide nudges a body out of those)
+  }
+
+  /**
+   * Floor a thug that turns up at (x, z) stands on: the street, or on maps whose thugs turn up on
+   * raised floors (map.spawnTop) the top of the block / island / tier the street there is inside.
+   */
+  spawnY(x, z) {
+    return this.map.spawnTop ? this.world.standY(x, z) : 0;
+  }
+
+  /** Nearest spot to (x, z) where a thug can turn up (spiralling out), or null. */
+  spawnNear(x, z, pad = 1) {
+    if (this.spawnOk(x, z, pad)) return [x, z];
+    for (let r = 1.5; r < 40; r += 1.5) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TAU + r;
+        const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+        if (this.spawnOk(px, pz, pad)) return [px, pz];
+      }
+    }
+    return null;
+  }
+
+  /** The encircling wave: n points on a ring of radius rad round hero p, skipping walls. */
+  wavePoints(n, p = this.focusSeat().player, rad = 22) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU;
+      const x = p.x + Math.sin(a) * rad, z = p.z + Math.cos(a) * rad;
+      if (Math.abs(x) < this.world.half - 2 && Math.abs(z) < this.world.half - 2 && this.spawnOk(x, z, 0.5, 2)) out.push([x, z]);
+    }
+    return out;
+  }
+
   /** A point on the spawn ring around the player in direction `a`, kept inside the arena. */
   spawnPoint(a = rand(0, TAU), p = this.focusSeat().player, sameLevel = false) {
     const lim = this.world.half - 3, w = this.world, mp = this.map;
@@ -400,7 +481,7 @@ export class Run {
       const [r0, r1] = mp.spawnRing;
       for (let tries = 0; tries < 8; tries++) {
         const r = rand(r0, r1), x = Math.sin(a) * r, z = Math.cos(a) * r;
-        if (!w.solidAt(x, z, 0.6, w.standY(x, z) + 0.7)) return [x, z];
+        if (this.spawnOk(x, z, 0.6)) return [x, z];
         a += 0.5;
       }
     }
@@ -413,7 +494,7 @@ export class Run {
         const r = rand(27, 33);
         const x = clamp(p.x + Math.sin(a) * r, -lim, lim), z = clamp(p.z + Math.cos(a) * r, -lim, lim);
         const y = w.standY(x, z);
-        if (!w.solidAt(x, z, 1, y + 0.7) && (!level || Math.abs(y - py) < 1)) return [x, z];
+        if (this.spawnOk(x, z) && (!level || Math.abs(y - py) < 1)) return [x, z];
         a += 0.7;
       }
     }
@@ -421,10 +502,13 @@ export class Run {
       const r = rand(27, 33);
       const x = clamp(p.x + Math.sin(a) * r, -lim, lim);
       const z = clamp(p.z + Math.cos(a) * r, -lim, lim);
-      if (!this.world.solidAt(x, z, 1)) return [x, z];
+      if (this.spawnOk(x, z)) return [x, z];
       a += 0.7;
     }
-    return [clamp(p.x + Math.sin(a) * 30, -lim, lim), clamp(p.z + Math.cos(a) * 30, -lim, lim)];
+    // nothing on the ring was open (a corner of the map, a wall of buildings): the nearest open spot
+    // to a ring point, never a point inside a building
+    const x = clamp(p.x + Math.sin(a) * 30, -lim, lim), z = clamp(p.z + Math.cos(a) * 30, -lim, lim);
+    return this.spawnNear(x, z) ?? this.spawnNear(x, z, 0.3) ?? [p.x, p.z];
   }
 
   // ── abilities & items ──────────────────────────────────────
@@ -521,7 +605,7 @@ export class Run {
     }
     // Hollow Tips: projectile hits sometimes burst
     if (s.projBurst && !o.burst && !o.isBurn && ability?.def?.tags?.includes('projectile') && Math.random() < s.projBurst) {
-      for (const n of this.mobs.near(m.x, m.z, 1.8)) if (n !== m) this.hit(n, dmg * 0.6, ability, { burst: true, noCrit: true, knock: 1, fromX: m.x, fromZ: m.z });
+      for (const n of this.mobs.near(m.x, m.z, 1.8, m.y)) if (n !== m) this.hit(n, dmg * 0.6, ability, { burst: true, noCrit: true, knock: 1, fromX: m.x, fromZ: m.z });
       this.fx.explosion(m.x, m.z, 1.4, '#cfcfcf');
     }
     if (ability && !o.isBurn) {
@@ -541,7 +625,7 @@ export class Run {
     if (this.flags.megaton) r *= 1.25;
     r *= 1 + this.stats.blastArea;
     if (this.stats.blastBurn && !o.small) this.zone({ x, z, r: r * 0.8, life: 2, dps: dmg * this.stats.blastBurn, kind: 'fire', ability });
-    for (const m of this.mobs.near(x, z, r)) this.hit(m, dmg, ability, { knock: o.small ? 1 : 5, fromX: x, fromZ: z });
+    for (const m of this.mobs.near(x, z, r, o.y)) this.hit(m, dmg, ability, { knock: o.small ? 1 : 5, fromX: x, fromZ: z }); // (o.y: the blast's floor; default the floor there)
     this.fx.explosion(x, z, r, o.color);
     if (ability && !o.noProc) this.emit('explode', ability, { x, z, r, dmg, small: !!o.small });
     if (!o.small) {
@@ -568,22 +652,22 @@ export class Run {
     if (this.diff.blast && m.tier <= 1 && (m.tier === 1 || (this.diff.blast > 1 && Math.random() < 1 / 12))) this.deathGrenade(m);
     this.pickups.dropY = m.y ?? 0; // loot lands on the floor the thug died on
     if (m.tier <= 1) {
-      this.pickups.gem(m.x, m.z, Math.max(1, Math.round(m.xp)));
+      this.pickups.gem(m.x, m.z, Math.max(1, Math.round(m.xp)), m.y);
       const gc = def.gold * (m.tier === 1 ? 1 : 1);
-      if (m.tier === 1) for (let i = 0; i < 5; i++) this.pickups.coin(m.x + rand(-1, 1), m.z + rand(-1, 1), 2);
-      else if (Math.random() < gc) this.pickups.coin(m.x, m.z, 1);
-      if (Math.random() < (m.tier === 1 ? 0.08 : 0.004)) this.pickups.special('heal', m.x, m.z);
-      if (Math.random() < (m.tier === 1 ? 0.05 : 0.0012)) this.pickups.special('magnet', m.x, m.z);
+      if (m.tier === 1) for (let i = 0; i < 5; i++) this.pickups.coin(m.x + rand(-1, 1), m.z + rand(-1, 1), 2, m.y);
+      else if (Math.random() < gc) this.pickups.coin(m.x, m.z, 1, m.y);
+      if (Math.random() < (m.tier === 1 ? 0.08 : 0.004)) this.pickups.special('heal', m.x, m.z, m.y);
+      if (Math.random() < (m.tier === 1 ? 0.05 : 0.0012)) this.pickups.special('magnet', m.x, m.z, m.y);
       if (m.tier === 1 && Math.random() < 0.25) {
-        const [x, z] = this.world.freeSpot(m.x, m.z, 1.4);
-        this.dropChest(x, z);
+        const [x, z] = this.pickups.spot(m.x, m.z, m.y ?? 0, 1.4);
+        this.dropChest(x, z, m.y ?? 0);
       }
     }
     if (m.tier === 2) {
       this.bossKills++;
       this.ui.banner(`${def.name} is down!`, 'Free level + loot');
-      for (let i = 0; i < 12; i++) this.pickups.coin(m.x + rand(-2, 2), m.z + rand(-2, 2), 3);
-      this.pickups.special('magnet', m.x + 1, m.z);
+      for (let i = 0; i < 12; i++) this.pickups.coin(m.x + rand(-2, 2), m.z + rand(-2, 2), 3, m.y);
+      this.pickups.special('magnet', m.x + 1, m.z, m.y);
       this.addXp(this.xpNext - this.xp + 0.01, true);
       this.queue.push({ kind: 'item', minTier: 1, reason: `${def.name} dropped loot` });
       sfx('victory', 0.5);
@@ -596,7 +680,7 @@ export class Run {
         t.state = 'dead';
         this.world.altars[t.i].beam.material.opacity = 0;
       }
-      for (let i = 0; i < 25; i++) this.pickups.coin(m.x + rand(-3, 3), m.z + rand(-3, 3), 4);
+      for (let i = 0; i < 25; i++) this.pickups.coin(m.x + rand(-3, 3), m.z + rand(-3, 3), 4, m.y);
       // co-op: every hero rolls for their own set's piece; the loot card shows seat 0's roll
       const gear = !t ? null : this.seats.length === 1 ? this.rollGearDrop(t.i)
         : this.seats.map((s) => this.asSeat(s, () => this.seatSave(s, () => this.rollGearDrop(t.i))))[0];
@@ -618,7 +702,7 @@ export class Run {
         this.contracts++;
         this.pickups.market.open = true;
         this.toast('📜 Contract complete! Take it to the Black Market ($ on the minimap) for Contraband.');
-        for (let i = 0; i < 8; i++) this.pickups.coin(m.x + rand(-3, 3), m.z + rand(-3, 3), 5);
+        for (let i = 0; i < 8; i++) this.pickups.coin(m.x + rand(-3, 3), m.z + rand(-3, 3), 5, m.y);
         sfx('victory');
       }
     }
@@ -671,7 +755,7 @@ export class Run {
       const dx = p.x - src.x, dz = p.z - src.z, d = Math.hypot(dx, dz) || 1, k = src.tier >= 2 ? 15 : 10;
       p.kx = (dx / d) * k;
       p.kz = (dz / d) * k;
-      this.fx.burst(p.x, p.y + 0.2, p.z, '#d8d2c8', 6, 3, 0.3, 0.7);
+      this.fx.burstAt(p.x, p.y + 0.2, p.z, '#d8d2c8', 6, 3, 0.3, 0.7);
     }
     if (Math.random() < this.stats.dodge) {
       this.fx.number(p.x, 1.8, p.z, 'dodge', '#9ad8ff');
@@ -817,7 +901,7 @@ export class Run {
   }
 
   /** A chest on the map. At most MAX_CHESTS at once: a new one pushes the oldest off (it crumbles). */
-  dropChest(x, z) {
+  dropChest(x, z, y = null) {
     const P = this.pickups;
     while (P.chests.length >= MAX_CHESTS) {
       let old = 0;
@@ -827,7 +911,7 @@ export class Run {
       P.scene.remove(c.mesh, c.label);
       P.chests.splice(old, 1);
     }
-    return P.chest(x, z);
+    return P.chest(x, z, y);
   }
 
   chestCost() {
@@ -1107,11 +1191,7 @@ export class Run {
       let n = Math.min(70, Math.round((20 + tm * 4) * this.diff.spawn));
       if (rd) n = Math.max(0, Math.min(Math.round(n * rd.spawn), this.mobs.cap + 60 - alive));
       const p = this.focusSeat().player;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * TAU;
-        const x = p.x + Math.sin(a) * 22, z = p.z + Math.cos(a) * 22;
-        if (Math.abs(x) < this.world.half - 2 && Math.abs(z) < this.world.half - 2 && !this.world.solidAt(x, z, 0.5)) this.mobs.spawn(r.mob, x, z, false);
-      }
+      for (const [x, z] of this.wavePoints(n, p)) this.mobs.spawn(r.mob, x, z, false);
       if (n) this.toast(`⚠️ They're surrounding you!`);
     }
 
@@ -1381,8 +1461,8 @@ export class Run {
       this.scene.fog.near = this.fogBase[0] + 12 * low;
       this.scene.fog.far = this.fogBase[1] + 30 * low;
     }
-    // the cutout stays on seat 0 (always visible); zoomed out, its area cutaway widens with the zoom
-    setSeeThrough(this.camera, p.x, p.y + 1, p.z, k, p.ground);
+    // the cutout stays on seat 0 (always visible); zoomed out, it widens with the zoom
+    setSeeThrough(this.camera, p.x, p.y + 1, p.z, k, p.ground, this.world.ceilAt(p.x, p.z, p.y + 0.3) < p.y + 8);
   }
 
   resize(aspect) {

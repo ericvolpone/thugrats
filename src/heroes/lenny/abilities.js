@@ -281,7 +281,7 @@ export const LENNY_ABILITIES = [
       const ch = run.flags.unionDues && list.length >= 4 ? 1 : Math.min(0.9, a.stat('payout') * list.length);
       if (Math.random() < ch) {
         const m = list[Math.floor(Math.random() * list.length)]; // dead is fine: the coin drops where he stood
-        run.pickups.coin(m.x, m.z, 1);
+        run.pickups.coin(m.x, m.z, 1, m.y);
         run.fx.burst(m.x, 1, m.z, '#ffd23f', 6, 3, 0.4);
         sfx('gold', 0.03);
       }
@@ -409,7 +409,7 @@ export const LENNY_ABILITIES = [
         run.hit(t, dmg, a, { noCrit: false });
         if (t.dead) {
           const b = Math.round(a.stat('bounty'));
-          for (let i = 0; i < b; i++) run.pickups.coin(t.x + rand(-1, 1), t.z + rand(-1, 1), 1);
+          for (let i = 0; i < b; i++) run.pickups.coin(t.x + rand(-1, 1), t.z + rand(-1, 1), 1, t.y);
         }
         run.fx.tracer(t.x, t.z);
         run.fx.burst(t.x, 1, t.z, '#ff3030', 16, 6);

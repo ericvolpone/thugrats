@@ -198,11 +198,11 @@ function spreadFire(run) {
   const mult = Math.min(0.9, 0.6 + (f.fireSpread ?? 0));
   const p = run.player, bd = 1 + run.stats.burnDmg;
   let spread = 0;
-  for (const m of run.mobs.near(p.x, p.z, 24)) {
+  for (const m of run.mobs.near(p.x, p.z, 24, null)) {
     if (spread >= max) break;
     if (m.dead || m.burnT <= 0.2 || m.burnDps <= 0 || Math.random() > chance) continue;
     let n = null;
-    run.mobs.each(m.x, m.z, 2.4, (o) => { if (!n && o !== m && !o.dead && o.burnT <= 0) n = o; });
+    run.mobs.each(m.x, m.z, 2.4, (o) => { if (!n && o !== m && !o.dead && o.burnT <= 0) n = o; }, m.y);
     if (!n) continue;
     run.ignite(n, (m.burnDps * mult / bd) * 2, 2);
     run.fx.beam(m.x, m.z, n.x, n.z, '#ff7a1a', 0.06, 0.15, 0.6);
@@ -267,7 +267,7 @@ function puddle(run, a, x, z, r, life) {
     zn.igT = (zn.igT ?? 0) - dt;
     if (zn.igT > 0) return;
     zn.igT = 0.5;
-    for (const m of run.mobs.near(zn.x, zn.z, zn.r)) if (!m.dead && m.burnT < 1) run.ignite(m, burn, 2);
+    for (const m of run.mobs.near(zn.x, zn.z, zn.r, zn.fy)) if (!m.dead && m.burnT < 1) run.ignite(m, burn, 2);
     for (const c of state(run).charges) {
       if (c.done || c.lit || (c.x - zn.x) ** 2 + (c.z - zn.z) ** 2 > zn.r * zn.r) continue;
       c.lit = true;

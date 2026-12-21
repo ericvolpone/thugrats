@@ -127,7 +127,7 @@ function moTick(run, dt) {
     airJumped(run);
   }
   // a full meter streams speed lines off him
-  if (mo(run) >= 1 && Math.random() < dt * 14) run.fx.burst(p.x + rand(-0.4, 0.4), p.y + rand(0.3, 1.2), p.z + rand(-0.4, 0.4), '#9ae8ff', 1, 1.5, 0.3, 0.6, 0);
+  if (mo(run) >= 1 && Math.random() < dt * 14) run.fx.burstAt(p.x + rand(-0.4, 0.4), p.y + rand(0.3, 1.2), p.z + rand(-0.4, 0.4), '#9ae8ff', 1, 1.5, 0.3, 0.6, 0);
 }
 
 function moBonus(run) {
@@ -365,7 +365,7 @@ export const WHEELS_ABILITIES = [
               if (m.tier >= 2 || Math.random() > 0.35) return;
               m.rootT = Math.max(m.rootT, 0.6);
               m.kx += rand(-4, 4); m.kz += rand(-4, 4);
-            });
+            }, zn.fy);
           } });
         run.fx.burst(x, 0.3, z, '#3a3046', 12, 4);
         sfx('hit', 0.06);
@@ -551,7 +551,7 @@ const OVERDRIVE_TIME = 5, OVERDRIVE_RATE = 0.3;
 function overdriveTick(run, dt) {
   const c = run.counters, p = run.player;
   c.wOdT = (c.wOdT ?? 0) - dt;
-  if (Math.random() < dt * 30) run.fx.burst(p.x + rand(-0.5, 0.5), p.y + rand(0.2, 1.4), p.z + rand(-0.5, 0.5), '#4fd2ff', 1, 2.5, 0.4, 0.7, 0);
+  if (Math.random() < dt * 30) run.fx.burstAt(p.x + rand(-0.5, 0.5), p.y + rand(0.2, 1.4), p.z + rand(-0.5, 0.5), '#4fd2ff', 1, 2.5, 0.4, 0.7, 0);
   if (c.wOdT > 0) return;
   c.wOdT = 0.2;
   const src = stand(run, 'sonic_boom', 'Sonic Boom', 90);

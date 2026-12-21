@@ -526,14 +526,14 @@ export class Puppet {
       if (kind === 'coin') { coins.push({ x, y, z, v: d[3], t: t + id }); continue; }
       let o = this.pickById.get(id);
       if (!o) {
-        o = kind === 'chest' ? P.chest(x, z) : (P.special(kind, x, z), P.specials[P.specials.length - 1]);
+        o = kind === 'chest' ? P.chest(x, z) : (P.special(kind, x, z, y), P.specials[P.specials.length - 1]);
         o.kind = kind;
         this.pickById.set(id, o);
       }
       o.x = x; o.z = z;
       if (kind === 'chest') {
-        o.mesh.position.set(x, Math.abs(Math.sin(t * 2)) * 0.1, z);
-        o.label.position.set(x, 2.2, z);
+        o.mesh.position.set(x, y + Math.abs(Math.sin(t * 2)) * 0.1, z);
+        o.label.position.set(x, y + 2.2, z);
         o.label.userData.set(`${cost} 💰`, r.gold >= cost ? '#ffd23f' : '#ff8a7a');
       } else {
         o.mesh.position.set(x, y + 0.3 + Math.sin(t * 3) * 0.12, z);
@@ -647,7 +647,7 @@ export class Puppet {
       const a = A.objs.get(id) ?? e, d = e.dy;
       const x = lerp(a.dy[0], d[0], k) / 100, z = lerp(a.dy[1], d[1], k) / 100, an = ang(a.dy[2], d[2], k);
       switch (o.cls) {
-        case 0: o.mesh.position.x = x; o.mesh.position.z = z; break;
+        case 0: o.mesh.position.x = x; o.mesh.position.z = z; break; // (y: its floor, found in Combat.zone)
         case 1: {
           // orbits circle their owner: the owner's interpolated hero is smoother than the sent centre
           const p = this.run.seats[o.seat]?.player, cx = p?.x ?? x, cz = p?.z ?? z, cnt = Math.max(1, d[3]), R = o.size || 1.6;
@@ -663,13 +663,13 @@ export class Puppet {
         }
         case 3: {
           const moved = Math.hypot(x - o.mesh.position.x, z - o.mesh.position.z) > dt * 0.3;
-          o.mesh.position.set(x, this.run.world.groundAt(x, z, 0.5), z);
+          o.mesh.position.set(x, this.run.floorNear(x, z), z);
           o.mesh.rotation.y = an;
           o.model.animator?.update(dt, { move: moved ? 1 : 0, aiming: false, shoot: d[3] ? 1 : 0, hurt: 0, dead: false, air: false });
           break;
         }
-        case 4: o.mesh.position.set(x, 0, z); o.extra.position.set(x, 0.06, z); break;
-        case 5: o.mesh.position.set(x, 0, z); o.mesh.rotation.y = an; break;
+        case 4: { const f = o.obj.y ?? 0; o.mesh.position.set(x, f, z); o.extra.position.set(x, f + 0.06, z); break; } // (floor found where it was made)
+        case 5: o.mesh.position.set(x, o.fy ??= this.run.floorNear(x, z), z); o.mesh.rotation.y = an; break;
         case 6: {
           const m = this.mobById.get(d[3]);
           o.mesh.position.set(m?.x ?? x, (m?.y ?? 0) + (m?.height ?? 1.8) + 0.4, m?.z ?? z);
@@ -713,7 +713,7 @@ export class Puppet {
         }
         case 'L': {
           const [x0, z0, tx, tz, dur, h, kind, col, small] = e.slice(1);
-          if (this.lobs.length < 60) this.lobs.push({ x0: dm(x0), z0: dm(z0), tx: dm(tx), tz: dm(tz), dur: Math.max(0.05, dur / 100), h: dm(h), kind: S(kind), color: S(col) || '#888', small: !!small, t: 0 });
+          if (this.lobs.length < 60) this.lobs.push({ x0: dm(x0), z0: dm(z0), tx: dm(tx), tz: dm(tz), fy0: r.floorNear(dm(x0), dm(z0)), fy1: r.floorNear(dm(tx), dm(tz)), dur: Math.max(0.05, dur / 100), h: dm(h), kind: S(kind), color: S(col) || '#888', small: !!small, t: 0 });
           break;
         }
         case 's': if (!this.headless) sfx(S(e[1]), 0); break; // the host already spaced them out
@@ -765,7 +765,7 @@ export class Puppet {
       l.t += dt;
       const k = Math.min(1, l.t / l.dur);
       if (k >= 1) { this.lobs.splice(i, 1); continue; }
-      const x = l.x0 + (l.tx - l.x0) * k, z = l.z0 + (l.tz - l.z0) * k, y = 0.8 * (1 - k) + Math.sin(k * Math.PI) * l.h + 0.2;
+      const x = l.x0 + (l.tx - l.x0) * k, z = l.z0 + (l.tz - l.z0) * k, y = this.run.combat.lobY(l, k);
       _e.set(l.t * 9, l.t * 5, 0);
       _q.setFromEuler(_e);
       const sc = l.small ? 0.6 : 1;

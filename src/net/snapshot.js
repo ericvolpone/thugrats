@@ -104,16 +104,16 @@ export class SnapshotEncoder {
     });
     const P = r.pickups, pk = [];
     this.holdP = new Set();
-    const put = (o, kind, v = 0) => {
+    const put = (o, kind, v = 0, y = o.y) => {
       const id = this.idOf(o), to = o.pull ? (o.seat?.index ?? 0) + 1 : 0;
       if (to && o.netPull === to) this.holdP.add(id); // already told the guest: it flies it itself
       o.netPull = to;
-      pk.push([id, [this.str(kind)], [cm(o.x), cm(o.z), cm(o.y), Math.round(v), to]]);
+      pk.push([id, [this.str(kind)], [cm(o.x), cm(o.z), cm(y ?? 0), Math.round(v), to]]);
     };
     for (const g of P.gems) put(g, 'gem', g.v);
     for (const c of P.coins) put(c, 'coin', c.v);
     for (const s of P.specials) put(s, s.kind);
-    for (const c of P.chests) put(c, 'chest');
+    for (const c of P.chests) put(c, 'chest', 0, c.cy ?? 0); // (up on a deck / island: its floor)
     out.pickups = pk;
     out.tele = r.telegraphs.list.map((t) => {
       const sh = TELE_SHAPES.indexOf(t.shape);

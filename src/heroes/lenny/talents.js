@@ -90,7 +90,7 @@ export const LENNY_TALENTS = [
       if (ev.m.dead) return;
       addStatus(run, ev.m, 'racket', 1, r + 1, 1);
       tint(run, ev.m, '#f2c037', r + 1);
-      if (Math.random() < 0.05 * r) run.pickups.coin(ev.m.x, ev.m.z, 1);
+      if (Math.random() < 0.05 * r) run.pickups.coin(ev.m.x, ev.m.z, 1, ev.m.y);
     }, { icd: 0 }) },
   { id: 'concrete_persuasion', tree: 'rackets', row: 5, col: 2, max: 3, name: 'Concrete Persuasion', icon: '🧱', pair: 'cement',
     desc: (r) => `Protection Racket pulses have a ${8 * r}% chance to throw a free Cement Shoes at the thickest crowd.`,

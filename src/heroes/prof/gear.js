@@ -133,7 +133,7 @@ export const PROF_GEAR = [
               acc += dt;
               if (acc < 1 || !dose) return;
               acc = 0;
-              for (const m of run.mobs.near(zn.x, zn.z, zn.r)) if (!m.dead) dose(run, m, 'frozen', a);
+              for (const m of run.mobs.near(zn.x, zn.z, zn.r, zn.fy)) if (!m.dead) dose(run, m, 'frozen', a);
             } });
         }, { icd: 0 }) },
     },

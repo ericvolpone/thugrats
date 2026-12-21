@@ -242,6 +242,7 @@ window.thugrats = {
   }),
   balance: (opts) => import('./dev/balance.js').then((m) => m.balance(opts)), // per-ability damage lab (dev)
   smoke: (opts) => import('./dev/smoke.js').then((m) => m.smoke(opts)), // seeded headless runs (docs/coop-phase1.md)
+  levels: (opts) => import('./dev/levels.js').then((m) => m.levels(opts)), // 3D check: spawns, loot and shots on every floor of every map (dev)
   play: (mapId = 'little_italy', diff = 0, hero = home.heroId, p2 = null) => transition(() => startRun(hero, mapId, diff, p2)),
   // couch co-op without a second pad: offer "Add player 2" on the Play tab (player 2 on IJKL / Right Shift / O / U)
   p2: (on = true) => { home.p2Keys = on; home.render(); return on; },

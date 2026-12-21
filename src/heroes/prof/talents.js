@@ -134,7 +134,7 @@ export const PROF_TALENTS = [
       const zn = puddleAt(run, ev.m);
       if (!zn) return;
       let n = 0;
-      for (const m of run.mobs.near(zn.x, zn.z, zn.r)) {
+      for (const m of run.mobs.near(zn.x, zn.z, zn.r, zn.fy)) {
         if (n++ >= 10) break;
         run.fx.beam(ev.x, ev.z, m.x, m.z, '#c8ff6a', 0.08, 0.14, 0.4);
         p.def.lab.dose(run, m, 'shock', p);

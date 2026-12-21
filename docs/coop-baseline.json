@@ -8,13 +8,13 @@
    "diff": "normal",
    "god": true,
    "seed": 101,
-   "secs": 299.2,
+   "secs": 299.4,
    "died": false,
    "ended": null,
-   "level": 20,
-   "kills": 1369,
-   "gold": 606,
-   "xp": 2715,
+   "level": 19,
+   "kills": 1405,
+   "gold": 444,
+   "xp": 2308,
    "bossKills": 1,
    "titans": 1,
    "abilities": [
@@ -22,18 +22,18 @@
     "made_men",
     "driveby",
     "goon",
-    "racket"
+    "make_example"
    ],
    "dmg": {
-    "driveby": 17428,
-    "racket": 16694,
-    "pistol": 16162,
-    "goon": 11501,
-    "made_men": 9029
+    "driveby": 35790,
+    "pistol": 20908,
+    "make_example": 9439,
+    "made_men": 8351,
+    "goon": 8225
    },
    "errors": [],
    "diedAt": null,
-   "picks": 23,
+   "picks": 19,
    "fails": []
   },
   {
@@ -79,29 +79,29 @@
    "secs": 299.3,
    "died": false,
    "ended": null,
-   "level": 18,
-   "kills": 1328,
-   "gold": 913,
-   "xp": 2249,
-   "bossKills": 1,
-   "titans": 2,
+   "level": 17,
+   "kills": 1301,
+   "gold": 228,
+   "xp": 2009,
+   "bossKills": 0,
+   "titans": 1,
    "abilities": [
     "dynamite_stick",
     "big_one",
     "detonator",
-    "pipe_bomb",
-    "rc_car"
+    "rockets",
+    "firecrackers"
    ],
    "dmg": {
-    "dynamite_stick": 35116,
-    "pipe_bomb": 34295,
-    "big_one": 25782,
-    "rc_car": 16240,
-    "detonator": 4089
+    "big_one": 43495,
+    "dynamite_stick": 37521,
+    "rockets": 17557,
+    "firecrackers": 10447,
+    "detonator": 3176
    },
    "errors": [],
    "diedAt": null,
-   "picks": 20,
+   "picks": 21,
    "fails": []
   },
   {
@@ -142,13 +142,13 @@
    "diff": "normal",
    "god": true,
    "seed": 105,
-   "secs": 299.3,
+   "secs": 299.4,
    "died": false,
    "ended": null,
    "level": 18,
-   "kills": 1293,
-   "gold": 246,
-   "xp": 2232,
+   "kills": 1356,
+   "gold": 395,
+   "xp": 2193,
    "bossKills": 1,
    "titans": 2,
    "abilities": [
@@ -159,16 +159,16 @@
     "double_tap"
    ],
    "dmg": {
-    "rifle": 31430,
-    "rifle<deadeye": 19298,
-    "uzi": 14954,
-    "flashbang": 12432,
-    "sawed_off": 9747,
-    "double_tap": 8964
+    "rifle": 30955,
+    "uzi": 19057,
+    "rifle<deadeye": 18520,
+    "double_tap": 14109,
+    "flashbang": 13729,
+    "sawed_off": 12595
    },
    "errors": [],
    "diedAt": null,
-   "picks": 20,
+   "picks": 19,
    "fails": []
   },
   {
@@ -178,32 +178,32 @@
    "diff": "normal",
    "god": false,
    "seed": 106,
-   "secs": 169.3,
+   "secs": 199.5,
    "died": true,
    "ended": "died",
-   "level": 12,
-   "kills": 557,
-   "gold": 66,
-   "xp": 842,
-   "bossKills": 0,
-   "titans": 0,
+   "level": 15,
+   "kills": 723,
+   "gold": 141,
+   "xp": 1203,
+   "bossKills": 1,
+   "titans": 1,
    "abilities": [
     "pudding_blaster",
+    "force_field",
     "tesla",
     "robo",
-    "drones",
-    "acid_rain"
+    "drones"
    ],
    "dmg": {
-    "tesla": 8090,
-    "pudding_blaster": 4940,
-    "robo": 3685,
-    "acid_rain": 3402,
-    "drones": 901
+    "tesla": 9579,
+    "pudding_blaster": 9509,
+    "robo": 6236,
+    "drones": 4412,
+    "force_field": 157
    },
    "errors": [],
-   "diedAt": 167.7,
-   "picks": 12,
+   "diedAt": 197.9,
+   "picks": 16,
    "fails": []
   },
   {
@@ -213,34 +213,34 @@
    "diff": "normal",
    "god": true,
    "seed": 107,
-   "secs": 299.2,
+   "secs": 299.1,
    "died": false,
    "ended": null,
-   "level": 21,
-   "kills": 1361,
-   "gold": 425,
-   "xp": 2703,
+   "level": 20,
+   "kills": 1404,
+   "gold": 491,
+   "xp": 2711,
    "bossKills": 1,
    "titans": 1,
    "abilities": [
     "shadow_step",
     "garrote",
-    "caltrops",
-    "poison_dart",
-    "decoy"
+    "sleep_gas",
+    "shuriken",
+    "poison_dart"
    ],
    "dmg": {
-    "shadow_step": 54766,
-    "garrote": 13754,
-    "decoy": 10347,
-    "poison_dart": 8465,
-    "caltrops": 8005,
-    "burn": 3691,
-    "vanish": 1790
+    "shadow_step": 53837,
+    "garrote": 16899,
+    "poison_dart": 12455,
+    "burn": 5589,
+    "sleep_gas": 4987,
+    "shuriken": 2922,
+    "vanish": 1193
    },
    "errors": [],
    "diedAt": null,
-   "picks": 23,
+   "picks": 26,
    "fails": []
   },
   {

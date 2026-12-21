@@ -83,7 +83,7 @@ function vanishSrc(run) {
 /** Thugs Vanish would chain through: Marked, alive, in range, nearest-first path from Lucy. */
 function vanishChain(run, src) {
   const p = run.player, n = src.stat('count') + (run.flags.vanishCount ?? 0);
-  const pool = run.mobs.near(p.x, p.z, src.stat('range')).filter((m) => !m.dead && m.spawnT >= 0.3 && marksOn(run, m) > 0);
+  const pool = run.mobs.near(p.x, p.z, src.stat('range'), null).filter((m) => !m.dead && m.spawnT >= 0.3 && marksOn(run, m) > 0);
   const out = [];
   let x = p.x, z = p.z;
   while (out.length < n && pool.length) {
@@ -306,7 +306,7 @@ function markTicker(run, n, o) {
     zn.markT = (zn.markT ?? 0.3) - dt;
     if (zn.markT > 0) return;
     zn.markT = 1;
-    run.mobs.each(zn.x, zn.z, zn.r, (m) => markMob(run, m, n, o));
+    run.mobs.each(zn.x, zn.z, zn.r, (m) => markMob(run, m, n, o), zn.fy);
   };
 }
 

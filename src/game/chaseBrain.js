@@ -116,7 +116,7 @@ export class ChaseBrain {
     this.checkTraps();
     if (this.mode === 'roar' || this.mode === 'winded' || this.mode === 'shove') {
       this.t -= dt;
-      if (this.mode === 'winded' && Math.random() < dt * 3) this.run.fx.burst(m.x, m.y + m.height * 0.8, m.z, '#e8e8e8', 2, 1.5, 0.6, 0.8, -2);
+      if (this.mode === 'winded' && Math.random() < dt * 3) this.run.fx.burstAt(m.x, m.y + m.height * 0.8, m.z, '#e8e8e8', 2, 1.5, 0.6, 0.8, -2);
       if (this.t <= 0) this.flee(this.mode === 'shove');
       return;
     }
@@ -323,11 +323,11 @@ export class ChaseBrain {
     const r = this.run;
     const tele = r.telegraphs.add('circle', { x: n.x, z: n.z, y: n.y, r: m.radius + 1.4, color: AMBER }, dur, (tt) => {
       this.raid.hurtIn((p) => Math.abs(p.y - n.y) < 1.5 && Telegraphs.contains(tt, p.x, p.z, p.radius * 0.5), CHASE.leapHit, m);
-      r.fx.burst(n.x, n.y + 0.2, n.z, '#d8d2c8', 16, 5, 0.4, 0.9);
+      r.fx.burstAt(n.x, n.y + 0.2, n.z, '#d8d2c8', 16, 5, 0.4, 0.9);
       r.shake(0.15);
     });
     if (tele) tele.owner = m;
-    r.fx.burst(x0, y0 + 0.2, z0, '#d8d2c8', 10, 4, 0.35, 0.8);
+    r.fx.burstAt(x0, y0 + 0.2, z0, '#d8d2c8', 10, 4, 0.35, 0.8);
     sfx('frenzy', 0.2);
   }
 
@@ -367,7 +367,7 @@ export class ChaseBrain {
     this.pose = -0.6;
     const t = r.telegraphs.add('circle', { x: m.x, z: m.z, y: m.y, r: m.radius + 5, look: 'haze', color: RED }, 0.75, (tt) => {
       this.raid.hurtIn((p) => Math.abs(p.y - m.y) < 2 && Telegraphs.contains(tt, p.x, p.z, p.radius * 0.5), CHASE.shoveHit, m);
-      r.fx.burst(m.x, m.y + 0.3, m.z, '#d8d2c8', 20, 7, 0.4, 1);
+      r.fx.burstAt(m.x, m.y + 0.3, m.z, '#d8d2c8', 20, 7, 0.4, 1);
       r.shake(0.3);
       sfx('boom', 0.2);
     });
@@ -406,8 +406,8 @@ export class ChaseBrain {
   blow(tt) {
     const r = this.run;
     this.raid.hurtIn((p) => Math.abs(p.y - tt.y) < 1.5 && Telegraphs.contains(tt, p.x, p.z, p.radius * 0.5), CHASE.trapHit, this.m);
-    r.fx.burst(tt.x, tt.y + 0.3, tt.z, AMBER, 14, 5, 0.4, 1);
-    r.fx.burst(tt.x, tt.y + 0.3, tt.z, '#444', 6, 2.5, 0.7, 1.4, 2);
+    r.fx.burstAt(tt.x, tt.y + 0.3, tt.z, AMBER, 14, 5, 0.4, 1);
+    r.fx.burstAt(tt.x, tt.y + 0.3, tt.z, '#444', 6, 2.5, 0.7, 1.4, 2);
     sfx('boom', 0.15);
   }
 
@@ -438,7 +438,7 @@ export class ChaseBrain {
       const p = s.player;
       const t = r.telegraphs.add('circle', { x: p.x, z: p.z, r: 3.2, look: 'haze', color: FIRE }, 1.35, (tt) => {
         this.raid.hurtIn((q) => Math.abs(q.y - (tt.y ?? 0)) < 1.6 && Telegraphs.contains(tt, q.x, q.z, q.radius * 0.5), CHASE.throwHit, m);
-        r.fx.burst(tt.x, (tt.y ?? 0) + 0.3, tt.z, FIRE, 18, 5, 0.5, 1.1);
+        r.fx.burstAt(tt.x, (tt.y ?? 0) + 0.3, tt.z, FIRE, 18, 5, 0.5, 1.1);
       });
       if (t) t.owner = m;
     }
@@ -455,7 +455,7 @@ export class ChaseBrain {
       const p = live[i % live.length].player;
       const [x, z] = r.spawnPoint(rand(0, Math.PI * 2), p, true);
       const mm = r.mobs.spawn(i % 3 === 2 ? 'repo_man' : 'junk_dog', x, z, i === 0);
-      r.fx.burst(x, (mm?.y ?? 0) + 0.5, z, '#ffd23f', 6, 3);
+      r.fx.burstAt(x, (mm?.y ?? 0) + 0.5, z, '#ffd23f', 6, 3);
     }
     r.toast(`📞 ${this.m.def.name} called his crew!`);
   }

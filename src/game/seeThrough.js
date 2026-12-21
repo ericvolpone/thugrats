@@ -2,17 +2,15 @@ import * as THREE from 'three';
 import { MATS } from '../assets/models.js';
 
 /**
- * See-through cutout, two parts, both dithered (no transparency sorting):
+ * See-through cutout, dithered (no transparency sorting). Only what actually blocks
+ * the camera's view of the hero goes see-through:
  *  1. hero cylinder — anything between the camera and the hero, inside a soft
- *     cylinder along the camera → hero line (low props included).
- *  2. area cutaway — tall stuff (more than ~2m above the floor the hero stands
- *     on: walls, roofs, the deck over your head) whose line of sight from the
- *     camera lands on the hero's floor within uA metres of the hero, on the
- *     camera's side or just behind. So you see the fight around you, not just
- *     yourself, including when you're under a deck. Low cover near you stays.
- * Decks get a variant (seeThroughMaterial(true)): flat slabs over your head
- * clear in a full disc around the hero, so under the El you see the street on
- * every side, not just toward the camera.
+ *     cylinder along the camera → hero line (low props included), widening toward
+ *     the hero so you see the ground round your feet. Nothing beyond the hero (the
+ *     building you walked up to, with you between it and the camera) is touched.
+ *  2. overhead — decks (seeThroughMaterial(true)) clear in a disc round the hero, but
+ *     only while one really is over the hero's head (uOver: Run.updateCamera checks
+ *     World.ceilAt), so under the El you see the street on every side.
  * Only the world's merged building/prop/deck meshes use this material; heroes,
  * mobs and the ground are untouched. Run.updateCamera feeds the uniforms every
  * frame (setSeeThrough).
@@ -23,6 +21,7 @@ const uniforms = {
   uR: { value: 2.4 },
   uA: { value: 8 },
   uFloor: { value: 0 },
+  uOver: { value: 0 },
 };
 
 const materials = {};
@@ -46,6 +45,7 @@ uniform vec3 uTarget;
 uniform float uR;
 uniform float uA;
 uniform float uFloor;
+uniform float uOver;
 float seeBayer(vec2 p) {
   // 4x4 ordered dither, 0..1
   vec2 q = mod(floor(p), 4.0);
@@ -70,24 +70,13 @@ float seeBayer(vec2 p) {
     float rr = uR * mix(0.55, 1.0, t / L);
     fade = 1.0 - smoothstep(rr * 0.45, rr, d);
   }
-  // area cutaway: where does the camera's ray through this fragment meet the hero's floor?
-  float above = vSeeWorld.y - uFloor;
-  if (above > 1.6 && uCam.y > vSeeWorld.y + 0.05) {
-    float s = (uCam.y - uFloor) / (uCam.y - vSeeWorld.y);
-    vec2 q = uCam.xz + (vSeeWorld.xz - uCam.xz) * s;
-    float dq = length(q - uTarget.xz);
-    vec2 toCam = normalize(uCam.xz - uTarget.xz);
-    float side = dot(vSeeWorld.xz - uTarget.xz, toCam); // > 0: between hero and camera
-    float a = (1.0 - smoothstep(uA * 0.6, uA, dq))
-            * smoothstep(1.6, 2.6, above)
-            * smoothstep(-3.5, -1.5, side);
 #ifdef SEE_OVERHEAD
-    // a deck over your head: clear it all round you
-    float dh = length(vSeeWorld.xz - uTarget.xz);
-    a = max(a, (1.0 - smoothstep(uA * 0.6, uA, dh)) * smoothstep(1.6, 2.6, above));
-#endif
-    fade = max(fade, a * 0.97);
+  // the deck over your head (only while you're under one): clear it all round you
+  if (uOver > 0.5) {
+    float above = vSeeWorld.y - uFloor, dh = length(vSeeWorld.xz - uTarget.xz);
+    fade = max(fade, (1.0 - smoothstep(uA * 0.6, uA, dh)) * smoothstep(1.6, 2.6, above) * 0.97);
   }
+#endif
   if (fade > seeBayer(gl_FragCoord.xy)) discard;
 }`);
   };
@@ -95,11 +84,12 @@ float seeBayer(vec2 p) {
   return material;
 }
 
-/** Point the cutout at the hero (call after the camera moves). */
-export function setSeeThrough(camera, x, y, z, camDist = 1, floor = 0) {
+/** Point the cutout at the hero (call after the camera moves). over: a deck is over the hero's head. */
+export function setSeeThrough(camera, x, y, z, camDist = 1, floor = 0, over = false) {
   uniforms.uCam.value.copy(camera.position);
   uniforms.uTarget.value.set(x, y, z);
   uniforms.uR.value = 3.2 * camDist;
   uniforms.uA.value = 7.5 * camDist;
   uniforms.uFloor.value = floor;
+  uniforms.uOver.value = over ? 1 : 0;
 }

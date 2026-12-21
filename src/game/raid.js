@@ -161,7 +161,7 @@ export class Raid {
     }
     if (this.state === 'awaken') {
       this.t -= dt;
-      if (this.cfg.kind === 'chase') { if (Math.random() < dt * 8) r.fx.burst(this.at.x, this.at.y + 0.3, this.at.z, AMBER, 3, 3, 0.4); } else if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
+      if (this.cfg.kind === 'chase') { if (Math.random() < dt * 8) r.fx.burstAt(this.at.x, this.at.y + 0.3, this.at.z, AMBER, 3, 3, 0.4); } else if (Math.random() < dt * 6) r.fx.ring(0, 0, rand(3, 9), AMBER, 0.5);
       if (this.t <= 0) this.spawnBoss();
     }
   }
@@ -182,7 +182,7 @@ export class Raid {
       const p = r.focusSeat().player;
       const far = this.nodes.filter((n) => { const d = Math.hypot(n.x - p.x, n.z - p.z); return d > 16 && d < 28; });
       this.at = pick(far.filter((n) => n.y > 0).length ? far.filter((n) => n.y > 0) : far.length ? far : this.nodes);
-      const t = r.telegraphs.add('circle', { x: this.at.x, z: this.at.z, y: this.at.y, r: 4, look: 'haze', color: AMBER }, RAID.awaken, () => r.fx.burst(this.at.x, this.at.y + 0.5, this.at.z, '#3a3834', 40, 7, 0.8));
+      const t = r.telegraphs.add('circle', { x: this.at.x, z: this.at.z, y: this.at.y, r: 4, look: 'haze', color: AMBER }, RAID.awaken, () => r.fx.burstAt(this.at.x, this.at.y + 0.5, this.at.z, '#3a3834', 40, 7, 0.8));
       if (t) t.owner = this;
       return;
     }
@@ -214,7 +214,7 @@ export class Raid {
     r.ui.banner(m.def.name, this.cfg.intro, true);
     r.shake(0.9);
     sfx('titan');
-    if (chase) { r.fx.burst(at.x, at.y + 1, at.z, '#3a3834', 60, 9, 0.9); return; }
+    if (chase) { r.fx.burstAt(at.x, at.y + 1, at.z, '#3a3834', 60, 9, 0.9); return; }
     r.fx.ring(0, 0, 6, AMBER, 0.5);
     r.fx.ring(0, 0, 16, RED, 0.8);
     r.fx.burst(0, 1, 0, '#3a3834', 60, 9, 0.9);
@@ -236,7 +236,7 @@ export class Raid {
     r.clearedAt = r.time; // a raid win counts as a clear for the run's rewards (Run.end)
     r.telegraphs.clearFor(m);
     for (const o of [...r.mobs.list]) if (!o.dead && o !== m) r.kill(o, null);
-    for (let i = 0; i < 30; i++) r.pickups.coin(m.x + rand(-4, 4), m.z + rand(-4, 4), 5);
+    for (let i = 0; i < 30; i++) r.pickups.coin(m.x + rand(-4, 4), m.z + rand(-4, 4), 5, m.y);
     r.ui.banner('RAID CLEARED', `${m.def.name} is down!`, true);
     r.shake(0.8);
     sfx('victory');

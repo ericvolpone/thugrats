@@ -65,7 +65,7 @@ export const ITEMS = [
     onKill: (run, it, m) => {
       if (m.tier < 1) return;
       const gold = Math.round(it.power / 5) * (m.tier >= 2 ? 5 : 1);
-      for (let i = 0, n = Math.min(12, Math.ceil(gold / 3)); i < n; i++) run.pickups.coin(m.x + (Math.random() - 0.5) * 2, m.z + (Math.random() - 0.5) * 2, gold / n);
+      for (let i = 0, n = Math.min(12, Math.ceil(gold / 3)); i < n; i++) run.pickups.coin(m.x + (Math.random() - 0.5) * 2, m.z + (Math.random() - 0.5) * 2, gold / n, m.y);
     } },
   { id: 'hitman', slot: 'title', name: 'Hitman', icon: '🎯', v: 40,
     desc: (v) => `+${pct(v)} crit damage, +${pct(v / 5)} crit chance`, stats: (v, s) => { s.critDmg += v / 100; s.crit += v / 500; } },

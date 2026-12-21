@@ -148,34 +148,41 @@ export class Pickups {
     if (this.run.map.raid) { mesh.visible = sign.visible = beam.visible = false; this.market.off = true; } // raids: no Contraband
   }
 
-  gem(x, z, value) {
+  /** A gem dropped at (x, z) by something standing at height y (default: the thug Run.kill is dropping for). */
+  gem(x, z, value, y = this.dropY) {
     if (this.gems.length >= MAX_G) {
       // merge into a random existing gem far away to keep the count bounded
       const g = this.gems[Math.floor(Math.random() * this.gems.length)];
       g.v += value;
       return;
     }
-    const gx = x + rand(-0.3, 0.3), gz = z + rand(-0.3, 0.3);
-    this.gems.push({ x: gx, z: gz, y: this.floorY(gx, gz), v: value, pull: false, sp: 0, t: rand(0, 6) });
+    const [gx, gz, gy] = this.place(x + rand(-0.3, 0.3), z + rand(-0.3, 0.3), y);
+    this.gems.push({ x: gx, z: gz, y: gy, v: value, pull: false, sp: 0, t: rand(0, 6) });
   }
 
-  coin(x, z, value) {
+  /** A coin dropped at (x, z) by something standing at height y (see gem). */
+  coin(x, z, value, y = this.dropY) {
     if (this.coins.length >= MAX_C) { this.coins[0].v += value; return; }
-    const cx = x + rand(-0.4, 0.4), cz = z + rand(-0.4, 0.4);
-    this.coins.push({ x: cx, z: cz, y: this.floorY(cx, cz), v: value, pull: false, sp: 0, t: rand(0, 6) });
+    const [cx, cz, cy] = this.place(x + rand(-0.4, 0.4), z + rand(-0.4, 0.4), y);
+    this.coins.push({ x: cx, z: cz, y: cy, v: value, pull: false, sp: 0, t: rand(0, 6) });
   }
 
-  special(kind, x, z) {
+  special(kind, x0, z0, y0 = this.dropY) {
     const mesh = new THREE.Mesh(kind === 'heal' ? this.bottleGeo : this.magnetGeo, MATS.flat);
-    const y = this.floorY(x, z);
+    const [x, z, y] = this.place(x0, z0, y0);
     mesh.position.set(x, y + 0.3, z);
     this.scene.add(mesh);
     this.specials.push({ kind, x, z, y, mesh, pull: false, sp: 0, t: 0 });
   }
 
-  chest(x, z) {
+  /**
+   * A chest at (x, z). y: the height of whatever dropped it (an elite: it sits on that floor);
+   * none (the timed drops): the street, or up on the island / tier there (map.spawnTop).
+   */
+  chest(x, z, y0 = null) {
     const mesh = new THREE.Mesh(this.chestGeo, MATS.flat);
-    const y = this.run.map.spawnTop ? this.run.world.standY(x, z) : 0; // up on an island / tier
+    let y = this.run.map.spawnTop ? this.run.world.standY(x, z) : 0; // up on an island / tier
+    if (y0 != null) [x, z, y] = this.place(x, z, y0);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rand(0, TAU);
     const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 6, 12, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
@@ -192,9 +199,48 @@ export class Pickups {
     return c;
   }
 
-  /** Floor height loot dropped at (x, z) rests on: the level the thug died on (Run.kill sets dropY). */
-  floorY(x, z) {
-    return this.run.world.levelAt(x, z, (this.dropY ?? 0) + 0.3);
+  /** Floor height loot dropped at (x, z) from height y rests on: the level it was dropped on, or the one below. */
+  floorY(x, z, y = this.dropY) {
+    return this.run.world.levelAt(x, z, (y ?? 0) + 0.3);
+  }
+
+  /**
+   * Where loot dropped at (x, z) by something at height y comes to rest: [x, z, floor]. It lands on
+   * the floor at or below y there (so it can fall off a ledge, never through one); if that spot is
+   * inside a wall, a crate or a raised block (a scatter into a building, a thug pressed against
+   * an island's side), it's nudged out to the nearest open spot on the source's floor.
+   */
+  place(x, z, y = this.dropY) {
+    const w = this.run.world;
+    const f = this.floorY(x, z, y);
+    if (!w.solidAt(x, z, 0, f + 0.3)) return [x, z, f];
+    const want = y ?? 0; // the source's feet: its floor
+    let alt = null;
+    for (let r = 0.5; r <= 4; r += 0.5) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * TAU + r;
+        const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r, pf = this.floorY(px, pz, y);
+        if (w.solidAt(px, pz, 0, pf + 0.3) || Math.abs(px) > w.half - 2 || Math.abs(pz) > w.half - 2) continue;
+        if (Math.abs(pf - want) < 0.35) return [px, pz, pf];
+        alt ??= [px, pz, pf];
+      }
+    }
+    return alt ?? [x, z, w.standY(x, z)];
+  }
+
+  /** Open spot for a chest near (x, z) on the floor something at height y stands on (Run.kill's elite chest). */
+  spot(x, z, y, pad = 1.4) {
+    const w = this.run.world;
+    if (!w.levels) return w.freeSpot(x, z, pad);
+    const f0 = this.floorY(x, z, y);
+    for (let r = 0; r < 12; r += 0.75) {
+      for (let i = 0; i < (r ? 12 : 1); i++) {
+        const a = (i / 12) * TAU + r;
+        const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r, pf = this.floorY(px, pz, y);
+        if (Math.abs(pf - f0) < 0.3 && !w.solidAt(px, pz, pad, pf + 0.3) && Math.abs(px) < w.half - 3 && Math.abs(pz) < w.half - 3) return [px, pz];
+      }
+    }
+    return [x, z];
   }
 
   /** Pull every gem/coin on the map to the player. */
