@@ -724,3 +724,7 @@ body.touch #sig-btn { bottom: calc(var(--dash-h, 70px) + 32px + var(--sab)); }
   #dash .ab-col { width: auto; }
   #dash .ab-col .slot { width: 62px; height: 62px; font-size: 32px; }
 }
+/* desktop: the plate (and the stash tabs on it) ~20% bigger for readability; zoom keeps hit areas and tooltips lined up */
+@media (min-width: 1101px) and (min-height: 701px) {
+  #dash { zoom: 1.2; }
+}
