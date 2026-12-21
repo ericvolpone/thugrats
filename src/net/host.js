@@ -141,7 +141,10 @@ export class NetHost {
     }));
     on('reroll', (d, s) => this.act(s, d, () => { this.run.reroll(false, s); this.stats.rerolls++; }));
     on('banish', (d, s) => this.act(s, d, () => { this.run.toggleBanish(s); this.stats.banishes++; }));
-    on('stash', (d, s) => { if (s.stashOn !== !!d.on) this.run.setStash(s, !!d.on); }); // the guest's Stash Upgrades setting
+    on('stash', (d, s) => { // the guest's Stash settings (level-up cards, chest cards)
+      if (s.stashOn !== !!d.on) this.run.setStash(s, !!d.on);
+      if (d.chest != null && s.stashChest !== !!d.chest) this.run.setStash(s, !!d.chest, true);
+    });
     // one-shot events: toasts and banners through the run's UI, sounds through the sfx tap
     const ui = run.ui, net = this;
     this.ui = ui;

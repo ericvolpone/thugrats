@@ -37,6 +37,7 @@ export const xpFor = (L) => Math.round((6 + 6 * (L - 1) + 0.8 * (L - 1) ** 2) * 
  */
 /** Damage number colours by crit tier: crit, double, triple, quadruple+. */
 const CRIT_COLORS = ['#ffd23f', '#ff9a1f', '#ff3b3b', '#c45cff'];
+const MAX_CHESTS = 8; // chests on the map at once (elites drop them late on; more would clutter)
 
 /** How long level-up / loot cards ignore input after they appear. */
 export const PICK_LOCK_MS = 1000;
@@ -165,6 +166,7 @@ export class Run {
     // raid maps (data/maps.js RAID_MAPS): farm, then a raid boss (game/raid.js); no Feds
     this.raid = map.raid ? new Raid(this) : null;
     if (this.raid) this.cfg.duration = Infinity;
+    this.seats[0].stashChest = Save.stashChest(0);
     this.seats[0].stashOn = Save.stash(0); // Stash Upgrades (pause menu); couch P2 / online guests set theirs as they join
   }
 
@@ -574,7 +576,7 @@ export class Run {
       if (Math.random() < (m.tier === 1 ? 0.05 : 0.0012)) this.pickups.special('magnet', m.x, m.z);
       if (m.tier === 1 && Math.random() < 0.25) {
         const [x, z] = this.world.freeSpot(m.x, m.z, 1.4);
-        this.pickups.chest(x, z);
+        this.dropChest(x, z);
       }
     }
     if (m.tier === 2) {
@@ -814,6 +816,20 @@ export class Run {
     }
   }
 
+  /** A chest on the map. At most MAX_CHESTS at once: a new one pushes the oldest off (it crumbles). */
+  dropChest(x, z) {
+    const P = this.pickups;
+    while (P.chests.length >= MAX_CHESTS) {
+      let old = 0;
+      for (let i = 1; i < P.chests.length; i++) if (P.chests[i].t > P.chests[old].t) old = i;
+      const c = P.chests[old];
+      this.fx.burst(c.x, 0.6, c.z, '#c8a060', 10, 3);
+      P.scene.remove(c.mesh, c.label);
+      P.chests.splice(old, 1);
+    }
+    return P.chest(x, z);
+  }
+
   chestCost() {
     // every chest costs gold, so the price climbs gently: 20, 29, 40, 52, 66 ... ~200 by the 10th
     return Math.round((20 + 8 * this.chestsOpened + this.chestsOpened ** 2) * (1 - this.stats.chestDiscount));
@@ -832,7 +848,7 @@ export class Run {
     this.chestsOpened++;
     sfx('chest');
     this.fx.burst(c.x, 1, c.z, '#ffd23f', 24, 6);
-    this.queue.push({ kind: 'item', minTier: 0, reason: `Chest opened (${cost} gold)` });
+    (this.seat.stashChest ? this.seat.stashQ : this.queue).push({ kind: 'item', minTier: 0, chest: true, reason: `Chest opened (${cost} gold)` });
     return true;
   }
 
@@ -856,9 +872,19 @@ export class Run {
    * Stash Upgrades (per seat): on, level-up cards wait in seat.stashQ; off, any waiting ones come
    * up now. Online guests set theirs through the host ('stash' message).
    */
-  setStash(seat, on) {
-    seat.stashOn = !!on;
-    if (!seat.stashOn) this.burnStash(seat);
+  setStash(seat, on, chest = false) {
+    seat[chest ? 'stashChest' : 'stashOn'] = !!on;
+    if (on) return;
+    // switched off: that kind's waiting cards come up now, the other kind keeps waiting
+    const out = seat.stashQ.filter((q) => !!q.chest === chest);
+    if (!out.length) return;
+    seat.stashQ = seat.stashQ.filter((q) => !!q.chest !== chest);
+    seat.queue.push(...out);
+  }
+  /** Stashed cards by kind: {level, chest}. */
+  stashCounts(seat) {
+    const chest = seat.stashQ.filter((q) => q.chest).length;
+    return { level: seat.stashQ.length - chest, chest };
   }
   /** Open every stashed level-up card: they come up back to back (no pick lock after the first). */
   burnStash(seat) {
@@ -1115,7 +1141,7 @@ export class Run {
           const x = clamp(p.x + Math.sin(a) * r, -this.world.half + 5, this.world.half - 5);
           const z = clamp(p.z + Math.cos(a) * r, -this.world.half + 5, this.world.half - 5);
           if (!this.world.freeAt(x, z, 2) && !(this.map.spawnTop && this.world.freeTopAt(x, z, 2))) continue;
-          this.pickups.chest(x, z);
+          this.dropChest(x, z);
           this.toast('📦 A chest dropped somewhere nearby');
           break;
         }

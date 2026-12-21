@@ -139,15 +139,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ── HUD ─────────────────────────────── */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
-#xpbar { position: absolute; top: 0; left: 0; right: 0; height: calc(14px + var(--sat)); background: rgba(0,0,0,0.55); }
-#xpbar i { position: absolute; left: 0; bottom: 0; top: 0; background: linear-gradient(90deg, #2f8cff, #58c4ff); width: 0; transition: width 0.1s; }
-#xpbar span { position: absolute; right: 8px; bottom: 0; font: 11px 'Lilita One'; line-height: 14px; color: #fff; }
-.hud-top { position: absolute; top: calc(20px + var(--sat)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.hud-top { position: absolute; top: calc(10px + var(--sat)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .hud-left { display: flex; flex-direction: column; gap: 6px; width: 290px; }
-#hpbar { position: relative; height: 26px; background: rgba(0,0,0,0.6); border-radius: 11px; overflow: hidden; border: 2px solid rgba(0,0,0,0.5); }
-#hpbar i { position: absolute; inset: 0; width: 100%; background: linear-gradient(#ff6b5a, #c8281e); transition: width 0.1s; }
-#hpbar b { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(160, 220, 255, 0.7); width: 0; }
-#hpbar span { position: absolute; inset: 0; text-align: center; font: 16px/22px 'Lilita One'; color: #fff; text-shadow: 0 1px 2px #000; }
 .hud-chips { display: flex; gap: 6px; }
 .chip { background: rgba(0,0,0,0.55); border-radius: 999px; padding: 3px 10px; font-weight: 700; font-size: 14px; }
 #titan-list { display: flex; flex-direction: column; gap: 4px; }
@@ -196,7 +189,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #banner h1 { font-size: 46px; color: var(--gold); text-shadow: 0 4px 0 #000, 0 0 30px rgba(0,0,0,0.8); }
 #banner.big h1 { color: #ff5a5a; font-size: 56px; }
 #banner p { font: 18px 'Lilita One'; color: #fff; text-shadow: 0 2px 0 #000; margin: 4px 0 0; }
-#toasts { position: absolute; bottom: calc(80px + var(--sab)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#toasts { position: absolute; bottom: calc(var(--dash-h, 80px) + 26px + var(--sab)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .toast { background: rgba(0,0,0,0.75); border-radius: 999px; padding: 6px 14px; font-size: 14px; animation: toast 3.2s forwards; }
 @keyframes toast { 0% { opacity: 0; transform: translateY(8px); } 8% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
 #hurt { position: absolute; inset: 0; box-shadow: inset 0 0 120px rgba(255, 0, 0, 0.6); opacity: 0; transition: opacity 0.25s; }
@@ -259,8 +252,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 @media (max-width: 860px), (max-height: 520px) {
   .hud-left { width: 180px; }
-  #hpbar { height: 22px; }
-  #hpbar span { font-size: 14px; line-height: 18px; }
   .slot .lv { font-size: 11px; }
   .slot .sl { font-size: 7px; }
   #minimap { width: 110px; height: 110px; }
@@ -275,7 +266,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .titan-row .c, .titan-row br { display: none; }
   .titan-row.ready .c { display: inline; }
   .hud-left { width: 140px; }
-  #toasts { bottom: calc(120px + var(--sab)); }
   .roster-mini { gap: 4px; }
   .roster-mini button { width: 30px; height: 30px; font-size: 15px; }
   #boss-bars { width: 44vw; }
@@ -285,7 +275,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 2px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.35); color: #fff; font: 15px 'Lilita One'; letter-spacing: 0.05em; touch-action: none; display: none; }
 #jump-btn.on { background: rgba(242,192,55,0.5); }
 body.touch #jump-btn:not(.hidden) { display: block; }
-#cam-hint { position: absolute; left: 50%; bottom: calc(64px + var(--sab)); transform: translateX(-50%); font-size: 12px; color: rgba(255,255,255,0.55); white-space: nowrap; }
+#cam-hint { position: absolute; left: 50%; bottom: calc(var(--dash-h, 60px) + 6px + var(--sab)); transform: translateX(-50%); font-size: 12px; color: rgba(255,255,255,0.55); white-space: nowrap; }
 
 .rep-chip { background: rgba(0,0,0,0.45); border: 1px solid rgba(242,192,55,0.4); color: var(--gold); border-radius: 999px; padding: 6px 14px; font: 16px 'Lilita One'; white-space: nowrap; }
 .rep-group { color: var(--muted); font-size: 15px; margin: 14px 0 8px; }
@@ -374,7 +364,7 @@ body.padnav .pad-hint { display: block; }
 /* ── hover highlight: which abilities a thing touches ── */
 .ab-col.hl .slot, .build .line.hl { border-color: #fff3b0 !important; box-shadow: 0 0 0 2px #fff3b0, 0 0 16px 4px rgba(255, 240, 160, 0.75); }
 .build .line.hl { border-radius: 8px; background: rgba(255, 240, 160, 0.08); }
-#hud { z-index: auto; }
+#hud { z-index: 19; } /* above #touch-zone (18) so hover tooltips reach the ability icons mid-run; #hud is pointer-events: none, so only icons / buttons catch the mouse */
 #hud > * { z-index: 20; }
 body.hl-lift .hud-bottom { z-index: 41; }
 .card .aff { font-size: 11px; color: #fff3b0; opacity: 0.85; margin-top: auto; }
@@ -390,7 +380,6 @@ body.hl-lift .hud-bottom { z-index: 41; }
   .ab-mods { display: block; width: 116px; height: 72px; overflow: hidden; text-align: center; font: 600 11px/14px system-ui, sans-serif; color: #e8e8e8; text-shadow: 0 1px 2px #000, 0 0 5px rgba(0,0,0,0.9); }
   .ab-mods div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ab-mods .mx { color: #ffcf6a; }
-  #toasts { bottom: calc(170px + var(--sab)); }
 }
 
 /* ── live damage meter (bottom right) ── */
@@ -415,9 +404,6 @@ body.hl-lift .hud-bottom { z-index: 41; }
 @media (max-width: 1100px), (max-height: 700px) { #dmeter { display: none; } }
 
 /* next chest price, next to gold */
-#hud-chest { border: 2px solid transparent; padding: 1px 8px; }
-#hud-chest.ok { border-color: #4fe07a; color: #b8ffc8; }
-#hud-chest.no { border-color: #ff4d4d; color: #ffb0a8; }
 
 /* ascension */
 .asc { color: #c9a6ff; font-family: 'Lilita One'; text-shadow: 0 0 8px rgba(160,110,255,0.7); }
@@ -470,9 +456,7 @@ body.hl-lift .hud-bottom { z-index: 41; }
 .pips-n { font-size: 11px; color: #c9a6ff; font-family: 'Lilita One'; }
 
 /* hero resource meter (Rage, Focus, Marks...) */
-#resbar { position: relative; height: 16px; margin-top: 4px; background: rgba(0,0,0,0.6); border-radius: 8px; overflow: hidden; border: 2px solid rgba(0,0,0,0.5); }
 #resbar i { position: absolute; inset: 0; width: 0; transition: width 0.1s; }
-#resbar span { position: absolute; inset: 0; text-align: center; font: 12px/13px 'Lilita One'; color: #fff; text-shadow: 0 1px 2px #000; }
 #resbar.full { box-shadow: 0 0 10px rgba(255,255,255,0.6); }
 
 /* signature moves */
@@ -654,9 +638,89 @@ details.kit-ov > summary b { color: var(--gold); }
 .np-ping.bad { color: #ff9a6a; }
 .net-err { color: #ff8080; font-size: 13px; margin: 4px 0; }
 .home-title .wallet { color: var(--gold); font-weight: 700; font-size: 15px; background: rgba(0,0,0,0.25); border: 1px solid rgba(242,192,55,0.35); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
-#stash-count { position: absolute; top: calc(16px + var(--sat)); left: 50%; transform: translateX(-50%); font: 13px 'Lilita One'; color: #cfe6ff; background: rgba(0,0,0,0.5); padding: 2px 10px; border-radius: 999px; pointer-events: none; white-space: nowrap; z-index: 3; }
-#stash-count.ready { color: var(--gold); box-shadow: 0 0 10px rgba(242,192,55,0.45); }
 #stash-count.hidden { display: none; }
 
 /* desktop / controller-only hints (camera tilt + zoom are off on touch devices) */
 body.touch .desk-only { display: none; }
+
+/* ── the dashboard plate (bottom centre): level, HP + shield, meter, XP, money, kills, stash, abilities ── */
+.hud-bottom { align-items: flex-end; }
+#dash { --rim: #b8862a; position: relative; margin-left: 30px; padding: 10px 14px 8px 74px; min-width: 430px;
+  background: linear-gradient(180deg, rgba(46,33,50,0.94), rgba(24,17,28,0.94)); border: 2px solid var(--rim); border-radius: 24px 24px 16px 16px;
+  box-shadow: inset 0 0 0 1px rgba(255,226,140,0.14), inset 0 10px 18px rgba(255,255,255,0.04), 0 8px 24px rgba(0,0,0,0.55); }
+/* rivets in the top corners */
+#dash::before, #dash::after { content: ''; position: absolute; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffe7a0, #8a6516); box-shadow: 0 1px 1px #000; }
+#dash::before { left: 64px; } #dash::after { right: 9px; }
+#dash-lv { position: absolute; left: -30px; top: 6px; width: 88px; height: 88px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #3b2a40, #140e17 70%); border: 3px solid var(--gold); box-shadow: 0 0 0 3px rgba(20,14,23,0.9), 0 0 0 5px var(--rim), 0 4px 14px rgba(0,0,0,0.6); }
+#dash-lv small { font: 12px 'Lilita One'; color: #c9b8a0; letter-spacing: 0.12em; line-height: 1; }
+#dash-lv b { font: 36px/1 'Lilita One'; color: var(--gold); text-shadow: 0 2px 0 #6b3d05; }
+.dash-main { display: flex; align-items: center; gap: 12px; }
+.dash-bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+#hpbar { position: relative; height: 24px; background: rgba(0,0,0,0.65); border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 2px rgba(0,0,0,0.5); }
+#hpbar i { position: absolute; inset: 0; width: 100%; background: linear-gradient(#ff6b5a, #c8281e); transition: width 0.1s; }
+#hpbar b { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(rgba(190,235,255,0.85), rgba(110,190,255,0.75)); width: 0; }
+#hpbar span { position: absolute; inset: 0; text-align: center; font: 15px/24px 'Lilita One'; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+#hpbar.low { animation: hplow 0.7s ease-in-out infinite alternate; }
+@keyframes hplow { to { box-shadow: inset 0 0 0 2px #ff4d4d, 0 0 12px rgba(255,60,60,0.7); } }
+#resbar { position: relative; height: 15px; background: rgba(0,0,0,0.65); border-radius: 7px; overflow: hidden; box-shadow: inset 0 0 0 2px rgba(0,0,0,0.5); }
+#resbar span { position: absolute; inset: 0; text-align: center; font: 11px/15px 'Lilita One'; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; }
+#xpbar { position: relative; height: 7px; background: rgba(0,0,0,0.65); border-radius: 4px; overflow: hidden; }
+#xpbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #2f8cff, #7fd4ff); transition: width 0.1s; }
+#xp-left { font: 11px/1 'Lilita One'; color: #8fc9f0; letter-spacing: 0.03em; }
+.dash-stats { display: grid; grid-template-columns: auto auto; gap: 3px 10px; padding-left: 12px; border-left: 1px solid rgba(242,192,55,0.35); }
+.dash-stats .stat { font: 15px 'Lilita One'; white-space: nowrap; color: #f3e9da; text-shadow: 0 1px 2px #000; }
+.dash-stats .stat.hidden { display: none; }
+#hud-gold { color: var(--gold); }
+#hud-chest.ok { color: #7dffa0; } #hud-chest.no { color: #ff9a8a; }
+#dash #ability-bar { justify-content: center; margin-top: 8px; padding-top: 8px; position: relative; border-top: 1px solid rgba(242,192,55,0.3); }
+/* the diamond where the divider meets the medallion side */
+#dash #ability-bar::before { content: ''; position: absolute; top: -5px; left: 50%; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: var(--rim); }
+/* stashed cards: tabs on the top rim */
+#stash-count { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; margin-bottom: -2px; pointer-events: none; white-space: nowrap; }
+#stash-count.hidden { display: none; }
+#stash-count .st { font: 12px 'Lilita One'; padding: 3px 10px 3px; border-radius: 10px 10px 0 0; border: 2px solid var(--rim, #b8862a); border-bottom: 0; background: #241a27; color: #9b8ea2; }
+#stash-count .st.lvl.on { color: #a8dcff; background: #15334f; border-color: #3a82b8; box-shadow: 0 -4px 12px rgba(88,196,255,0.35); }
+#stash-count .st.chest.on { color: var(--gold); background: #4a3608; box-shadow: 0 -4px 12px rgba(242,192,55,0.35); }
+#stash-count .st.key { color: #f3e9da; background: #3a2b3c; }
+
+@media (max-width: 1100px), (max-height: 700px) {
+  #dash { padding: 8px 12px 6px 60px; min-width: 380px; margin-left: 24px; }
+  #dash::before { left: 50px; }
+  #dash-lv { width: 70px; height: 70px; left: -24px; }
+  #dash-lv b { font-size: 28px; }
+  #hpbar { height: 20px; } #hpbar span { font-size: 13px; line-height: 20px; }
+  .dash-stats .stat { font-size: 13px; }
+}
+@media (max-width: 860px), (max-height: 520px) {
+  .hud-bottom { gap: 6px; flex-direction: column; align-items: center; flex-wrap: nowrap; }
+  #item-bar { order: -1; }
+  #dash { padding: 6px 8px 5px 40px; min-width: 0; margin-left: 18px; border-radius: 18px 18px 12px 12px; max-width: calc(100vw - 36px); }
+  #dash::before { left: 32px; top: 5px; width: 5px; height: 5px; } #dash::after { top: 5px; width: 5px; height: 5px; }
+  #dash-lv { width: 50px; height: 50px; left: -18px; top: 4px; border-width: 2px; box-shadow: 0 0 0 2px rgba(20,14,23,0.9), 0 0 0 3px var(--rim); }
+  #dash-lv small { font-size: 9px; } #dash-lv b { font-size: 20px; }
+  .dash-main { gap: 8px; }
+  #hpbar { height: 17px; } #hpbar span { font-size: 11px; line-height: 17px; }
+  #resbar { height: 12px; } #resbar span { font-size: 9px; line-height: 12px; }
+  #xpbar { height: 5px; } #xp-left { font-size: 9px; }
+  .dash-stats { gap: 1px 6px; padding-left: 7px; }
+  .dash-stats .stat { font-size: 11px; }
+  #dash #ability-bar { margin-top: 5px; padding-top: 5px; }
+  #stash-count .st { font-size: 10px; padding: 2px 7px; }
+}
+body.touch #jump-btn { bottom: calc(var(--dash-h, 70px) + 22px + var(--sab)); }
+body.touch #sig-btn { bottom: calc(var(--dash-h, 70px) + 32px + var(--sab)); }
+/* short landscape screens: items sit beside the plate (two rows), not on top of it */
+@media (max-height: 520px) and (min-width: 600px) {
+  .hud-bottom { flex-direction: row; align-items: flex-end; gap: 10px; }
+  #item-bar { order: 1; display: grid; grid-template-columns: repeat(4, auto); gap: 3px; }
+  #item-bar .slot { width: 28px; height: 28px; font-size: 14px; }
+  #dash #ability-bar .slot { width: 34px; height: 34px; font-size: 17px; }
+}
+/* desktop: just the icons in the plate; each ability's upgrades are in its hover tooltip and the pause screen */
+#dash .ab-mods { display: none !important; }
+@media (min-width: 1101px) and (min-height: 701px) {
+  #dash #ability-bar { gap: 8px; }
+  #dash .ab-col { width: auto; }
+  #dash .ab-col .slot { width: 62px; height: 62px; font-size: 32px; }
+}

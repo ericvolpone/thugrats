@@ -46,7 +46,7 @@ export class Hud {
       if (act === 'quit') { this.togglePause(false); this.run?.end('quit'); }
       if (act === 'sig-auto' || act === 'sig-manual') { Save.setSigManual(act === 'sig-manual'); this.syncSigSetting(); }
       if (act?.startsWith('gfx:')) { Save.setGroundFx(act === 'gfx:1'); this.syncOptions(); }
-      if (act?.startsWith('stash:')) { const [, i, on] = act.split(':'); this.setStash(+i, on === '1'); this.syncOptions(); }
+      if (act?.startsWith('stash:')) { const [, i, on, kind] = act.split(':'); this.setStash(+i, on === '1', kind === 'chest'); this.syncOptions(); }
     });
     // the shared buttons act for seat 0 (co-op draws a set of buttons per hero instead); an online guest sends them to the host
     const act = (k) => {
@@ -241,12 +241,12 @@ export class Hud {
   }
 
   /** Pause menu: Stash Upgrades for local player `key` (an online guest's goes to the host, Puppet.syncStash). */
-  setStash(key, on) {
+  setStash(key, on, chest = false) {
     const r = this.run;
-    Save.setStash(key, on);
+    if (chest) Save.setStashChest(key, on); else Save.setStash(key, on);
     if (!r || r.puppet) return;
     const pl = this.localPlayers().find((x) => x.key === key);
-    if (pl) r.setStash(pl.seat, on);
+    if (pl) r.setStash(pl.seat, on, chest);
   }
 
   /** Pause menu: Ground effects and each local player's Stash Upgrades. */
@@ -259,7 +259,9 @@ export class Hud {
         <span>Ground effects</span>${btn('gfx:1', 'Show', g)}${btn('gfx:0', 'Hide', !g)}</div>`
       + this.localPlayers().map(({ key, seat, label }) => {
         const on = Save.stash(key), keys = seat.index === 0 || this.run.puppet ? 'G / Ⓧ' : 'Ⓧ / U';
-        return `<div class="sig-setting" title="Stash: level-up cards wait instead of popping up. Press ${keys} to open them all, back to back."><span>${label}Level-up cards</span>${btn(`stash:${key}:0`, 'Instant', !on)}${btn(`stash:${key}:1`, `Stash (${keys})`, on)}</div>`;
+        const ch = Save.stashChest(key);
+        return `<div class="sig-setting" title="Stash: level-up cards wait instead of popping up. Press ${keys} to open them all, back to back."><span>${label}Level-up cards</span>${btn(`stash:${key}:0`, 'Instant', !on)}${btn(`stash:${key}:1`, `Stash (${keys})`, on)}</div>`
+          + `<div class="sig-setting" title="Stash: the item cards from chests you open wait too (you still pay for the chest when you open it). ${keys} opens everything stashed."><span>${label}Chest cards</span>${btn(`stash:${key}:0:chest`, 'Instant', !ch)}${btn(`stash:${key}:1:chest`, `Stash (${keys})`, ch)}</div>`;
       }).join('');
   }
 
@@ -268,11 +270,18 @@ export class Hud {
     const r = this.run, el = this.$('stash-count');
     if (!el || !r) return;
     const list = r.puppet
-      ? [{ label: '', n: r.puppet.stashCount(), on: Save.stash(0), keys: 'G / Ⓧ' }]
-      : this.localPlayers().map(({ seat, label }) => ({ label, n: seat.stashQ.length, on: seat.stashOn, keys: seat.index === 0 ? 'G / Ⓧ' : 'Ⓧ / U' }));
-    const shown = list.filter((x) => x.on || x.n);
-    const txt = shown.map((x) => `${x.label}📦 ${x.n} upgrade${x.n === 1 ? '' : 's'} stashed${x.n ? ` · ${x.keys}` : ''}`).join('   ');
-    if (txt !== this.stashTxt) { this.stashTxt = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); el.classList.toggle('ready', shown.some((x) => x.n)); }
+      ? [{ label: '', ...r.puppet.stashCounts(), on: Save.stash(0), onC: Save.stashChest(0), keys: 'G / Ⓧ' }]
+      : this.localPlayers().map(({ seat, label }) => ({ label, ...r.stashCounts(seat), on: seat.stashOn, onC: seat.stashChest, keys: seat.index === 0 ? 'G / Ⓧ' : 'Ⓧ / U' }));
+    // tabs on the plate's top rim: level-ups (blue) and chests (gold), lit when something waits
+    const tabs = [];
+    for (const x of list) {
+      const n = x.level + x.chest;
+      if (x.on || x.level) tabs.push(`<span class="st lvl${x.level ? ' on' : ''}">${x.label}⏫ ${x.level} level-up${x.level === 1 ? '' : 's'}</span>`);
+      if (x.onC || x.chest) tabs.push(`<span class="st chest${x.chest ? ' on' : ''}">${x.label}🎁 ${x.chest} chest${x.chest === 1 ? '' : 's'}</span>`);
+      if (n) tabs.push(`<span class="st key">${x.keys}</span>`);
+    }
+    const txt = tabs.join('');
+    if (txt !== this.stashTxt) { this.stashTxt = txt; el.innerHTML = txt; el.classList.toggle('hidden', !txt); }
   }
 
   /** Auto / Manual buttons for signature moves (pause menu). */
@@ -355,6 +364,14 @@ export class Hud {
     this.slotKey = '';
   }
 
+  /** Set an element's text only when it changed (the plate updates every frame). */
+  setText(key, el, t) {
+    this.txtCache ??= {};
+    if (this.txtCache[key] === t && el.textContent === t) return;
+    this.txtCache[key] = t;
+    el.textContent = t;
+  }
+
   update(dt) {
     const r = this.run;
     if (!r) return;
@@ -367,13 +384,27 @@ export class Hud {
     const r = this.run;
     const p = r.player;
     const s = r.stats;
-    this.$('xpbar').querySelector('i').style.width = `${(r.xp / r.xpNext) * 100}%`;
-    this.$('xpbar').querySelector('span').textContent = `LV ${r.level}`;
+    this.$('xpbar').querySelector('i').style.width = `${Math.min(1, r.xp / r.xpNext) * 100}%`;
+    this.setText('dash-lv-n', this.$('dash-lv').lastElementChild, String(r.level));
+    this.setText('xp-left', this.$('xp-left'), `${fmtNum(Math.max(0, Math.ceil(r.xpNext - r.xp)))} XP to level ${r.level + 1}`);
     this.updateStashCount();
+    // the plate's height: toasts, the camera hint and the touch buttons sit above it
+    this.dashT = (this.dashT ?? 0) - dt;
+    if (this.dashT <= 0) {
+      this.dashT = 0.5;
+      const bottom = this.$('dash')?.parentElement;
+      const h = bottom ? Math.round(innerHeight - bottom.getBoundingClientRect().top) : 0;
+      if (h && h !== this.dashH) { this.dashH = h; document.documentElement.style.setProperty('--dash-h', `${h}px`); }
+    }
     const hp = this.$('hpbar');
-    hp.querySelector('i').style.width = `${(p.hp / s.maxHp) * 100}%`;
-    hp.querySelector('b').style.width = `${Math.min(100, (p.shield / s.maxHp) * 100)}%`;
-    hp.querySelector('span').textContent = `${Math.ceil(p.hp)} / ${Math.round(s.maxHp)}${p.shield > 0 ? ` (+${Math.ceil(p.shield)})` : ''}`;
+    // shield: picks up where the HP fill ends (fills back from the right if HP is near full)
+    const hk = Math.max(0, Math.min(1, p.hp / s.maxHp)), sk = Math.min(1, Math.max(0, p.shield) / s.maxHp);
+    hp.querySelector('i').style.width = `${hk * 100}%`;
+    const sb = hp.querySelector('b');
+    sb.style.left = `${Math.min(hk, 1 - sk) * 100}%`;
+    sb.style.width = `${sk * 100}%`;
+    this.setText('hp', hp.querySelector('span'), `${Math.ceil(p.hp)} / ${Math.round(s.maxHp)}${p.shield > 0 ? ` · +${Math.ceil(p.shield)} shield` : ''}`);
+    hp.classList.toggle('low', p.hp < s.maxHp * 0.3);
     const rb = this.$('resbar');
     rb.classList.toggle('hidden', !r.res);
     if (r.res) {
@@ -392,12 +423,12 @@ export class Hud {
       rb.title = `${r.res.desc ?? ''}${sig ? `\n\n${sig.icon} ${sig.name}: ${sig.desc}` : ''}`;
       this.$('sig-btn').classList.toggle('ready', !!ready);
     }
-    this.$('hud-gold').textContent = `💰 ${Math.floor(r.gold)}`;
+    this.setText('gold', this.$('hud-gold'), `💰 ${fmtNum(Math.floor(r.gold))}`);
     const cc = this.$('hud-chest'), cost = r.chestCost();
-    cc.textContent = `📦 ${cost}`;
+    this.setText('chest', cc, `📦 ${fmtNum(cost)}`);
     cc.classList.toggle('ok', r.gold >= cost);
     cc.classList.toggle('no', r.gold < cost);
-    this.$('hud-kills').textContent = `💀 ${fmtNum(r.kills)}`;
+    this.setText('kills', this.$('hud-kills'), `💀 ${fmtNum(r.kills)}`);
     const ct = this.$('hud-contracts');
     ct.classList.toggle('hidden', !r.contracts);
     ct.textContent = `📜 ${r.contracts}`;
@@ -949,7 +980,7 @@ export class Hud {
     if (!box) {
       box = el('div', '');
       box.id = 'coop-plates';
-      this.$('resbar').after(box);
+      this.$('titan-list').before(box);
     }
     const others = r.seats.filter((s) => s !== r.localSeat);
     if (box.childElementCount !== others.length) {

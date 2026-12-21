@@ -217,6 +217,9 @@ export const Save = {
   /** Stash level-up cards (open them with G / Ⓧ) instead of getting them as you level. Per local player: 0 = you (P1), 1 = couch P2... */
   stash(i = 0) { return !!data.settings?.stash?.[i]; },
   setStash(i, on) { data.settings ??= {}; data.settings.stash = { ...data.settings.stash, [i]: !!on }; write(); },
+  /** Stash chest cards the same way (their own setting). */
+  stashChest(i = 0) { return !!data.settings?.stashChest?.[i]; },
+  setStashChest(i, on) { data.settings ??= {}; data.settings.stashChest = { ...data.settings.stashChest, [i]: !!on }; write(); },
   /** Signature moves fire on their own at a full meter unless set to manual (Y / F / ★). */
   sigManual() { return !!data.settings.sigManual; },
   setSigManual(on) { data.settings.sigManual = !!on; write(); },

@@ -21,18 +21,8 @@
 
     <!-- in-run -->
     <div id="hud" class="hidden">
-      <div id="xpbar"><i></i><span></span></div>
-      <div id="stash-count" class="hidden"></div>
       <div class="hud-top">
         <div class="hud-left">
-          <div id="hpbar"><i></i><b></b><span></span></div>
-          <div id="resbar" class="hidden"><i></i><span></span></div>
-          <div class="hud-chips">
-            <div class="chip" id="hud-gold">💰 0</div>
-            <div class="chip" id="hud-chest" title="Price of the next chest (green: you can afford it)">📦 0</div>
-            <div class="chip" id="hud-kills">💀 0</div>
-            <div class="chip hidden" id="hud-contracts" title="Completed contracts: trade them at the Black Market">📜 0</div>
-          </div>
           <div id="titan-list"></div>
         </div>
         <div class="hud-center">
@@ -45,7 +35,26 @@
         </div>
       </div>
       <div class="hud-bottom">
-        <div id="ability-bar"></div>
+        <!-- the dashboard plate: level, HP + shield, meter, XP, money, kills, stashed cards, abilities -->
+        <div id="dash">
+          <div id="stash-count" class="hidden"></div>
+          <div id="dash-lv"><small>LV</small><b>1</b></div>
+          <div class="dash-main">
+            <div class="dash-bars">
+              <div id="hpbar"><i></i><b></b><span></span></div>
+              <div id="resbar" class="hidden"><i></i><span></span></div>
+              <div id="xpbar"><i></i></div>
+              <div id="xp-left"></div>
+            </div>
+            <div class="dash-stats">
+              <div class="stat" id="hud-gold">💰 0</div>
+              <div class="stat" id="hud-chest" title="Price of the next chest (green: you can afford it)">📦 0</div>
+              <div class="stat" id="hud-kills">💀 0</div>
+              <div class="stat hidden" id="hud-contracts" title="Completed contracts: trade them at the Black Market">📜 0</div>
+            </div>
+          </div>
+          <div id="ability-bar"></div>
+        </div>
         <div id="item-bar"></div>
       </div>
       <div id="dmeter">

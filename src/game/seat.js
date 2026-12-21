@@ -46,6 +46,7 @@ export class Seat {
     // Stash Upgrades (pause menu, per player): level-up cards wait in stashQ until the player
     // opens them (G / Ⓧ, Run.burnStash); then they come up back to back
     this.stashOn = false;
+    this.stashChest = false; // chest cards wait too (their own setting)
     this.stashQ = [];
     this.lastPick = -1e9; // performance.now() of this hero's last pick: a card set right after skips the pick lock
     this.input = null; // co-op: seat 0 uses run.input; others an Input-like, 'mirror' or null (not a seat key)

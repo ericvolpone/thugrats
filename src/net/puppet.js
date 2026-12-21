@@ -803,13 +803,17 @@ export class Puppet {
     if (this.ended) return;
     this.stashT = (this.stashT ?? 0) - dt;
     const me = this.guest.dec.seat[this.local.index];
-    const want = Save.stash(0) ? 1 : 0;
+    const want = (Save.stash(0) ? 1 : 0) | (Save.stashChest(0) ? 2 : 0);
     if (!me || (me.st ?? 0) === want || this.stashT > 0) return;
     this.stashT = 1;
-    this.guest.t.send('stash', { on: !!want }, this.guest.hostId);
+    this.guest.t.send('stash', { on: !!(want & 1), chest: !!(want & 2) }, this.guest.hostId);
   }
-  /** How many of my level-up cards wait in the host's stash (HUD). */
-  stashCount() { return this.guest.dec.seat[this.local.index]?.sq ?? 0; }
+  /** My cards waiting in the host's stash (HUD): {level, chest}. */
+  stashCounts() {
+    const m = this.guest.dec.seat[this.local.index];
+    const chest = m?.sc ?? 0;
+    return { level: (m?.sq ?? 0) - chest, chest };
+  }
 
   /** The pick screen's buttons / keys / pad: k = 'pick' (with card i), 'skip', 'reroll', 'banish'. */
   act(k, i = -1) {

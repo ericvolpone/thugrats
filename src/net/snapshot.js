@@ -145,7 +145,7 @@ export class SnapshotEncoder {
       a: s.abilities.map((a) => [a.def.id, a.level]),
       it: Object.entries(s.items).flatMap(([slot, list]) => list.map((i) => [i.def.id, i.tier ?? 0, i.level ?? 1, slot])),
       rr: s.rerolls, bn: s.banishes, dn: s.downs, gd: s.gearDrops.map((g) => g.id),
-      st: s.stashOn ? 1 : 0, sq: s.stashQ.length, // Stash Upgrades: on, and how many level-up cards wait
+      st: (s.stashOn ? 1 : 0) | (s.stashChest ? 2 : 0), sq: s.stashQ.length, sc: s.stashQ.filter((q) => q.chest).length, // Stash: on (1 level-ups, 2 chests), cards waiting, of them chest cards
       ch: c ? { n: this.choiceId(c), k: c.kind, r: c.reason ?? '', b: !!c.banishing, c: this.run.asSeat(s, () => c.cards.map((card) => cardView(this.run, c, card))) } : null,
     };
   }
