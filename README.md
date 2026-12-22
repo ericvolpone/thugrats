@@ -176,6 +176,11 @@ and pick targets around you, so they stay close.
 - **Hideout (home screen):** your crew, hero level and XP, and tabs for **Play**
   (maps × difficulty), **Talents**, **Gear**, **Kit** and **Rep** (your Rep total, upgrades
   and run logs).
+- **Saved builds (Kit tab):** three slots per hero. Each saves your talents, starting ability,
+  planned build and the gear you're wearing (gear tiers stay with the pieces), under a name you
+  can edit; its icon is the starting ability. They show under the hero in the crew list (on the
+  stage on phones): one click switches to that hero with that build on. Loading over an unsaved
+  setup can be undone from the Kit tab. Data: `hero.presets` in `src/save.js`.
 - **Build planner (Kit tab):** every ability with how many learned talents feed it
   (learned / possible), its **essential talents** (⚡: one ability sets off another; the
   partner's icon lights up once learned) and the worn gear pieces / active set bonuses

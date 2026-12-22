@@ -5,7 +5,7 @@ import { PROPS } from '../assets/props.js';
 import { MAPS, DIFFICULTIES, RAID_MAPS } from '../data/maps.js';
 import { RAID, RAID_BOSSES, raidBossHp, MARKER, markers } from '../game/raid.js';
 import { TIERS, tierColor } from '../data/tiers.js';
-import { Save, heroXpToNext, HERO_MAX_LEVEL, BUILD_MAX } from '../save.js';
+import { Save, heroXpToNext, HERO_MAX_LEVEL, BUILD_MAX, PRESET_MAX, PRESET_NAME_MAX } from '../save.js';
 import { abilityFit } from '../data/buildmap.js';
 import { BOSSES } from '../data/mobs.js';
 import { GEAR_SLOTS, SLOT_ICON, TITAN_DROPS, pieceEffect, wornSets } from '../data/gear.js';
@@ -25,6 +25,9 @@ const fmtBossHp = (cfg, i) => {
   const hp = raidBossHp(cfg, i, DIFFICULTIES[i].hp);
   return `raid boss ${hp >= 1e6 ? `${(hp / 1e6).toFixed(1)}M` : `${Math.round(hp / 1000)}k`} HP`;
 };
+
+/** The same setup? (talent / slot order and build order don't matter) */
+const setupKey = (s) => JSON.stringify([Object.entries(s.talents).sort(), s.start ?? null, [...s.build].sort(), Object.entries(s.equip).sort()]);
 
 export class HomeScreen {
   constructor({ onPlay }) {
@@ -95,6 +98,7 @@ export class HomeScreen {
     if (this.lobby) this.netError = null;
     if (this.lobby && this.lobby.role === 'guest' && id !== this.heroId) this.lobby.pickHero(id);
     this.heroId = id;
+    this.netSetup = this.setupSig();
     Save.data.lastHero = id;
     Save.write();
     if (this.model) this.scene.remove(this.model.root);
@@ -140,11 +144,14 @@ export class HomeScreen {
   // ── HTML ───────────────────────────────
   render() {
     const h = heroById(this.heroId);
+    // in an online lobby: talents / gear / build changed since the host last heard
+    if (this.lobby && this.netSetup !== this.setupSig()) { this.netSetup = this.setupSig(); this.lobby.refresh(); }
     const prof = Save.hero(h.id);
     const pts = Save.talentPoints(h.id);
     const xpNext = heroXpToNext(prof.level, prof.asc);
     const maxed = prof.level >= HERO_MAX_LEVEL;
     const asc = (n) => (n > 0 ? ` <span class="asc" title="Ascension ${n}">✦${n}</span>` : '');
+    const rosterY = this.root.querySelector('.roster')?.scrollTop ?? 0;
     this.root.innerHTML = '';
     const title = el('div', 'home-title', `<h1>THUGRATS</h1><div class="sub">the hideout</div><div class="spacer"></div><div class="wallet" title="${MARKER.many}: the raid currency, shared by your whole crew. Clear a raid to earn one. Nothing to spend them on yet.">${markers(Save.markers)}</div>`);
     const mini = el('div', 'roster-mini');
@@ -165,8 +172,17 @@ export class HomeScreen {
         `<div class="face">${hh.locked ? '🔒' : hh.icon ?? '👶'}</div><div><div class="nm">${hh.name}</div><div class="tt">${hh.title}${hh.locked ? ' · coming soon' : ''}</div>${hh.locked ? '' : this.heroProgress(hh)}</div><div class="lv">${lv}</div>`);
       b.onclick = () => { if (!hh.locked) { sfx('click'); this.setHero(hh.id); } };
       roster.appendChild(b);
+      const chips = !hh.locked && this.presetChips(hh);
+      if (chips) roster.appendChild(chips);
     }
     this.root.appendChild(roster);
+    // keep the list where it was; a newly picked hero scrolls into view with its saved builds
+    roster.scrollTop = rosterY;
+    if (this.rosterHero !== h.id) {
+      this.rosterHero = h.id;
+      const card = roster.querySelector('.hero-card.sel'), chips = card?.nextElementSibling;
+      (chips?.classList.contains('preset-chips') ? chips : card)?.scrollIntoView({ block: 'nearest' });
+    }
 
     // stage
     const stage = el('div', 'hero-stage', `<div class="plate"><div class="tt">${h.title} · Level ${prof.level}${asc(prof.asc)}</div><h2>${h.name}</h2>
@@ -192,6 +208,9 @@ export class HomeScreen {
         plate.appendChild(box);
       } else plate.appendChild(b);
     }
+    // small screens have no roster: this hero's saved builds go on the stage
+    const stageChips = this.presetChips(h);
+    if (stageChips) stage.appendChild(stageChips);
     this.root.appendChild(stage);
 
     // side tabs
@@ -213,6 +232,126 @@ export class HomeScreen {
     if (this.tab === 'kit') this.renderKit(body, h);
     if (this.tab === 'rep') this.renderRep(body);
     requestAnimationFrame(() => this.resize(innerWidth / innerHeight));
+  }
+
+  // ── saved builds ───────────────────────
+  setupSig() { return `${this.heroId}|${setupKey(Save.setup(this.heroId))}`; }
+
+  /** A preset's setup, minus anything the hero no longer has (a talent or ability changed by an update). */
+  presetSetup(h, p) {
+    const s = p.setup, has = (id) => h.abilities.some((a) => a.id === id);
+    const talents = {};
+    for (const t of h.talents) if (s.talents[t.id] > 0) talents[t.id] = Math.min(t.max, s.talents[t.id]);
+    const equip = Object.fromEntries(Object.entries(s.equip).filter(([, id]) => Save.gearTier(h.id, id) >= 0));
+    return { talents, start: has(s.start) ? s.start : null, build: s.build.filter(has), equip };
+  }
+  presetIcon(h, p) {
+    const start = this.presetSetup(h, p).start ?? h.start;
+    return h.abilities.find((a) => a.id === start)?.icon ?? h.icon;
+  }
+  presetOn(h, i) {
+    const p = Save.preset(h.id, i);
+    return !!p && setupKey(this.presetSetup(h, p)) === setupKey(Save.setup(h.id));
+  }
+  presetIndexes() { return Array.from({ length: PRESET_MAX }, (_, i) => i); }
+
+  /** Switch to hero h (if needed) and put on saved build i. An unsaved setup it replaces can be undone. */
+  loadPreset(h, i) {
+    const p = Save.preset(h.id, i);
+    if (!p) return;
+    if (h.id !== this.heroId) this.setHero(h.id);
+    if (h.id !== this.heroId) return; // taken by someone in the online lobby
+    const old = Save.setup(h.id);
+    const saved = this.presetIndexes().some((k) => this.presetOn(h, k));
+    const blank = !Object.keys(old.talents).length && !old.build.length && !Object.keys(old.equip).length;
+    if (!saved) this.presetUndo = blank ? null : { heroId: h.id, setup: old };
+    Save.applySetup(h.id, this.presetSetup(h, p));
+    sfx('select');
+    this.render();
+  }
+
+  /** The hero's saved builds as a row of buttons (null when there are none). */
+  presetChips(h) {
+    const box = el('div', 'preset-chips');
+    for (const i of this.presetIndexes()) {
+      const p = Save.preset(h.id, i);
+      if (!p) continue;
+      const on = this.presetOn(h, i);
+      const b = el('button', `preset-chip ${on ? 'on' : ''}`, `<span class="ic">${this.presetIcon(h, p)}</span><span class="pn"></span>`);
+      b.dataset.preset = `${h.id}:${i}`;
+      b.querySelector('.pn').textContent = p.name; // typed by the player: never as HTML
+      b.title = `${p.name}${on ? ' (in use)' : ': load this build'}`;
+      b.onclick = () => this.loadPreset(h, i);
+      box.appendChild(b);
+    }
+    return box.childElementCount ? box : null;
+  }
+
+  /** A button that asks once more: the first press changes its label, a second within 3 s does it. */
+  armButton(cls, label, ask, fn) {
+    const b = el('button', cls, label);
+    let t = null;
+    const off = () => { clearTimeout(t); t = null; b.textContent = label; b.classList.remove('danger'); };
+    b.onclick = () => {
+      if (t) { off(); fn(); return; }
+      sfx('click');
+      b.textContent = ask;
+      b.classList.add('danger');
+      t = setTimeout(off, 3000);
+    };
+    return b;
+  }
+
+  /** Kit tab: the hero's three saved-build slots. */
+  renderPresets(body, h) {
+    const head = el('div', 'build-head', '<b>💾 Saved builds</b> <span class="bh-icons"><span class="muted">talents, starting ability, build and gear worn</span></span>');
+    if (this.presetUndo?.heroId === h.id && this.presetIndexes().some((k) => this.presetOn(h, k))) { // (gone once you change something)
+      const u = el('button', 'btn ghost small', '↩ Undo load');
+      u.title = 'Go back to the unsaved setup you had before loading a build';
+      u.onclick = () => { sfx('click'); Save.applySetup(h.id, this.presetUndo.setup); this.presetUndo = null; this.render(); };
+      head.appendChild(u);
+    }
+    body.appendChild(head);
+    const row = el('div', 'preset-slots');
+    for (const i of this.presetIndexes()) {
+      const p = Save.preset(h.id, i);
+      const save = () => { Save.savePreset(h.id, i); this.presetUndo = null; sfx('select'); this.render(); };
+      if (!p) {
+        const b = el('button', 'preset-slot empty', `<b>+ Save</b><span>as preset ${i + 1}</span>`);
+        b.onclick = save;
+        row.appendChild(b);
+        continue;
+      }
+      const on = this.presetOn(h, i);
+      const box = el('div', `preset-slot ${on ? 'on' : ''}`);
+      const top = el('div', 'ps-top', `<span class="ic">${this.presetIcon(h, p)}</span>`);
+      const name = document.createElement('input');
+      Object.assign(name, { className: 'ps-name', value: p.name, maxLength: PRESET_NAME_MAX, autocomplete: 'off', spellcheck: false, title: 'Rename' });
+      name.setAttribute('aria-label', `Name of preset ${i + 1}`);
+      name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); }); // (keys typed here aren't game keys)
+      // no re-render while typing (it would drop the focus): patch the buttons that show the name
+      name.addEventListener('input', () => {
+        Save.renamePreset(h.id, i, name.value);
+        for (const c of this.root.querySelectorAll(`[data-preset="${h.id}:${i}"] .pn`)) c.textContent = Save.preset(h.id, i).name;
+      });
+      name.addEventListener('blur', () => { name.value = Save.preset(h.id, i)?.name ?? ''; });
+      top.appendChild(name);
+      const btns = el('div', 'ps-btns');
+      if (on) btns.appendChild(el('span', 'ps-use', '✓ In use'));
+      else {
+        const load = el('button', 'btn small', 'Load');
+        load.onclick = () => this.loadPreset(h, i);
+        const over = this.armButton('btn ghost small', 'Save', 'Replace?', save);
+        over.title = 'Replace this preset with your current setup';
+        btns.append(load, over);
+      }
+      const del = this.armButton('btn ghost small ps-del', '✕', 'Delete?', () => { Save.deletePreset(h.id, i); sfx('click'); this.render(); });
+      del.title = 'Delete this preset';
+      btns.appendChild(del);
+      box.append(top, btns);
+      row.appendChild(box);
+    }
+    body.appendChild(row);
   }
 
   /** "✅ 10/30 · 🧥 16/30": map difficulties cleared and gear pieces found, for a roster card. */
@@ -352,6 +491,7 @@ export class HomeScreen {
     try {
       const L = await fn();
       this.lobby = L;
+      this.netSetup = null; // (re)send my setup: it may have changed while connecting
       this.netOpen = null;
       L.onChange(() => {
         if (this.lobby !== L) return;
@@ -752,6 +892,8 @@ export class HomeScreen {
     const setsOn = wornSets(h.sets, worn, (id) => Save.gearTier(h.id, id));
     const fits = Object.fromEntries(h.abilities.map((a) => [a.id, abilityFit(h, a.id, prof.talents, worn, setsOn)]));
     const build = prof.build;
+
+    this.renderPresets(body, h);
 
     // ── build planner: abilities on top, what feeds each, ★ start / + build / − ──
     const head = el('div', 'build-head', `<b>🛠 Build</b> <span class="bh-icons">${build.map((id) => `<span class="${id === sid ? 'star' : ''}" title="${ab(id)?.name ?? ''}">${ab(id)?.icon ?? ''}</span>`).join('') || '<span class="muted">plan up to 5 abilities: they glow when a run offers them</span>'}</span><span class="muted">${build.length}/${BUILD_MAX}</span>`);

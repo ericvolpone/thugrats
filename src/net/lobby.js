@@ -166,6 +166,12 @@ export class Lobby {
     this.broadcast();
     return true;
   }
+  /** My hero's setup changed in the hideout (talents, gear, build...): the run should start with the new one. */
+  refresh() {
+    if (['hostLeft', 'closed', 'notFound'].includes(this.status)) return;
+    if (this.role === 'guest') this.pickHero(this.heroId);
+    else this.profile = profileFor(this.heroId);
+  }
   /** Host: what session 2 starts the run from. */
   start() {
     const state = { code: this.code, players: this.players.map((p) => ({ ...p, profile: p.host ? this.profile : this.guests.get(p.id)?.profile })) };

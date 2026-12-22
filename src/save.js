@@ -8,7 +8,8 @@ const KEY = 'thugrats.save.v1';
  * hero: level/xp (resets on ascension), peak (highest level ever, sets talent points),
  * asc (ascension level), tokens (gear upgrade tokens), gear {pieceId: tier 0..4},
  * equip {slot: pieceId}, startAbility (chosen after the first ascension),
- * build [ability ids] (planned in the Kit tab; highlighted when offered in a run).
+ * build [ability ids] (planned in the Kit tab; highlighted when offered in a run),
+ * presets [up to PRESET_MAX of {name, setup} or null]: saved setups (talents, start, build, gear worn).
  */
 const blankHero = () => ({ level: 1, xp: 0, peak: 1, asc: 0, tokens: 0, talents: {}, gear: {}, equip: {}, clears: {}, startAbility: null, build: [], runs: 0, bestKills: 0 });
 
@@ -55,6 +56,9 @@ function write() {
 
 /** A planned build holds as many abilities as a run can (5). */
 export const BUILD_MAX = 5;
+/** Saved builds per hero, and how long their names can be. */
+export const PRESET_MAX = 3;
+export const PRESET_NAME_MAX = 18;
 export const HERO_MAX_LEVEL = 50;
 /** Talent points cap out at level 50 (one per level after the first). */
 export const MAX_TALENT_POINTS = HERO_MAX_LEVEL - 1;
@@ -70,7 +74,7 @@ export const Save = {
   hero(id) {
     if (!data.heroes[id]) data.heroes[id] = blankHero();
     const h = data.heroes[id];
-    h.gear ??= {}; h.equip ??= {}; h.clears ??= {}; h.asc ??= 0; h.tokens ??= 0; h.peak ??= h.level; h.build ??= [];
+    h.gear ??= {}; h.equip ??= {}; h.clears ??= {}; h.asc ??= 0; h.tokens ??= 0; h.peak ??= h.level; h.build ??= []; h.presets ??= [];
     return h;
   },
   /** Returns the number of levels gained. */
@@ -118,6 +122,38 @@ export const Save = {
   },
   clearBuild(id) {
     this.hero(id).build = [];
+    write();
+  },
+  // ── saved builds: presets[i] = {name, setup}; a setup is everything you choose for a hero in the hideout ──
+  /** A copy of the hero's current setup. Gear is which pieces are worn; their tiers stay with the pieces. */
+  setup(id) {
+    const h = this.hero(id);
+    return { talents: { ...h.talents }, start: h.startAbility ?? null, build: [...h.build], equip: { ...h.equip } };
+  },
+  applySetup(id, s) {
+    const h = this.hero(id);
+    h.talents = { ...s.talents };
+    h.startAbility = s.start ?? null;
+    h.build = [...s.build];
+    h.equip = { ...s.equip };
+    write();
+  },
+  preset(id, i) { return this.hero(id).presets[i] ?? null; },
+  /** Save the current setup in slot i (keeps the slot's name if it has one). */
+  savePreset(id, i) {
+    const h = this.hero(id);
+    const name = h.presets[i]?.name || `Build ${i + 1}`;
+    h.presets = Array.from({ length: PRESET_MAX }, (_, k) => (k === i ? { name, setup: this.setup(id) } : h.presets[k] ?? null));
+    write();
+  },
+  renamePreset(id, i, name) {
+    const p = this.preset(id, i);
+    if (!p) return;
+    p.name = String(name).trim().slice(0, PRESET_NAME_MAX) || `Build ${i + 1}`;
+    write();
+  },
+  deletePreset(id, i) {
+    this.hero(id).presets[i] = null;
     write();
   },
   setTalent(id, talentId, rank) {
@@ -234,7 +270,8 @@ export const Save = {
   write,
   /** Online co-op guest: take the host's result for my hero (its copy of my hero's entry, after the run) plus the Rep and Markers earned. */
   applyNetResult(heroId, entry, rep = 0, markers = 0) {
-    if (entry && typeof entry === 'object') data.heroes[heroId] = entry;
+    // saved builds stay this machine's own (the host's copy may be older)
+    if (entry && typeof entry === 'object') data.heroes[heroId] = { ...entry, presets: this.hero(heroId).presets };
     data.rep += rep;
     data.repTotal += rep;
     data.markers = (data.markers ?? 0) + (markers | 0);

@@ -53,13 +53,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .home-title .spacer { flex: 1; }
 .roster { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; overflow: auto; }
 .roster h3 { color: var(--muted); font-size: 15px; margin: 2px 4px 10px; }
-.hero-card { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; border: 1px solid transparent; margin-bottom: 8px; background: rgba(255,255,255,0.04); cursor: pointer; width: 100%; text-align: left; }
+.hero-card { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 12px; border: 1px solid transparent; margin-bottom: 6px; background: rgba(255,255,255,0.04); cursor: pointer; width: 100%; text-align: left; }
 .hero-card.sel { border-color: var(--gold); background: rgba(242,192,55,0.12); }
 .hero-card.locked { opacity: 0.45; cursor: default; filter: grayscale(0.7); }
-.hero-card .face { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; background: #2c2230; flex: none; }
-.hero-card .nm { font-weight: 700; font-size: 15px; }
+.hero-card .face { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 23px; background: #2c2230; flex: none; }
+.hero-card .nm { font-weight: 700; font-size: 14px; line-height: 1.15; }
 .hero-card .tt { color: var(--muted); font-size: 12px; }
-.hero-card .lv { margin-left: auto; font-family: 'Lilita One'; color: var(--gold); font-size: 18px; }
+.hero-card .lv { margin-left: auto; font-family: 'Lilita One'; color: var(--gold); font-size: 15px; white-space: nowrap; }
 
 .hero-stage { position: relative; }
 .hero-stage .plate { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); text-align: center; pointer-events: none; width: 100%; }
@@ -531,6 +531,33 @@ body.touch #sig-btn:not(.hidden) { display: block; }
 .runlogs .btn.small { padding: 3px 10px; }
 .runlogs > span { flex: 1 1 auto; }
 .btn.danger { border-color: #ff4d4d; color: #ff8080; }
+
+/* ── saved builds: slots in the Kit tab, buttons under each hero in the roster (on the stage on small screens) ── */
+.preset-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.preset-slot { border: 1px solid var(--line); border-radius: 10px; padding: 6px; background: rgba(255,255,255,0.03); min-width: 0; min-height: 70px; color: var(--text); }
+.preset-slot.on { border-color: var(--gold); background: rgba(242,192,55,0.1); }
+.preset-slot.empty { border-style: dashed; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; color: var(--muted); }
+.preset-slot.empty b { color: var(--gold); font-size: 14px; }
+.ps-top { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.ps-top .ic { font-size: 18px; flex: none; }
+.ps-name { flex: 1; min-width: 0; width: 100%; font: 700 13px 'Rubik', sans-serif; color: var(--text); background: rgba(0,0,0,0.25); border: 1px solid transparent; border-radius: 6px; padding: 3px 5px; user-select: text; -webkit-user-select: text; }
+.ps-name:hover, .ps-name:focus { border-color: var(--gold); outline: none; }
+.ps-btns { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ps-btns .btn.small { padding: 3px 8px; font-size: 12px; }
+.ps-btns .ps-del { margin-left: auto; }
+.ps-use { font: 13px 'Lilita One'; color: var(--gold); }
+.preset-chips { display: flex; gap: 4px; margin: -2px 0 8px; }
+.preset-chip { flex: 1 1 0; min-width: 0; max-width: 50%; display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #2c2230; color: var(--text); font-size: 11px; cursor: pointer; }
+.preset-chip .ic { font-size: 14px; flex: none; }
+.preset-chip .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-chip:hover { border-color: #9a8a6a; }
+.preset-chip.on { border-color: var(--gold); background: rgba(242,192,55,0.16); }
+.roster .preset-chip .pn { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.1; text-align: left; font-size: 10.5px; overflow-wrap: anywhere; }
+.hero-stage .preset-chips { display: none; }
+@media (max-width: 860px), (max-height: 520px) and (orientation: landscape) {
+  .hero-stage .preset-chips { display: flex; justify-content: center; position: absolute; top: 0; left: 0; right: 0; margin: 0; z-index: 1; }
+  .hero-stage .preset-chip { flex: 0 1 auto; padding: 6px 10px; font-size: 12px; }
+}
 
 /* ── Kit tab build planner ── */
 .build-head { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
